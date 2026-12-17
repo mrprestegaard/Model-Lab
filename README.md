@@ -17,8 +17,17 @@ Built with Python and Streamlit, ModelLab bridges the gap between traditional no
 ---
 
 ## 🚀 Live Application
+Deployment Status: Temporarily Offline
+
+The public Streamlit deployment is temporarily disabled while security, input validation, and resource management enhancements are being implemented.
+
+ModelLab remains fully available as an open-source project and can be run locally using the installation instructions below.
+
+Public deployment will resume following additional development and testing.
 
 [**Launch ModelLab →**](https://model-lab-muhwxfjnn97mcs2vwyjyw4.streamlit.app/)
+
+![Deployment](https://img.shields.io/badge/Deployment-Temporarily_Offline-orange?style=for-the-badge)
 
 No local installation required. Upload a dataset, configure a model, and start exploring.
 
