@@ -59,13 +59,74 @@ with explain:
             imp=permutation_importance(model,X,y,n_repeats=5,random_state=int(seed),scoring='f1_weighted' if enc is not None else 'neg_mean_absolute_error')
             st.bar_chart(pd.Series(imp.importances_mean,index=features).sort_values(ascending=False))
     st.caption('Importance measures predictive reliance, not causation; correlated features can share importance.')
+def predict_rows(rows):
+    inputs = rows[features]
+    out = rows.copy()
+    values = model.predict(inputs)
+    out['prediction'] = enc.inverse_transform(values) if enc is not None else values
+    if enc is not None:
+        probabilities = model.predict_proba(inputs)
+        for i, label in enumerate(enc.classes_):
+            out[f'probability_{label}'] = probabilities[:, i]
+    return out
+
 with predict:
-    st.subheader('Batch prediction'); st.download_button('Download input template',df[features].head(5).to_csv(index=False),'template.csv')
-    new=st.file_uploader('Prediction CSV',type='csv',key='prediction')
-    if new:
-        try:
-            rows=pd.read_csv(new); out=rows.copy(); values=model.predict(rows[features]); out['prediction']=enc.inverse_transform(values) if enc is not None else values
-            if enc is not None:
-                for i,label in enumerate(enc.classes_): out[f'probability_{label}']=model.predict_proba(rows[features])[:,i]
-            st.dataframe(out); st.download_button('Export predictions',out.to_csv(index=False),'predictions.csv')
-        except Exception as e: st.error(str(e))
+    st.subheader('Generate predictions')
+    st.caption(f'Using: {name}')
+    method = st.radio('Prediction method', ['Manual input', 'Batch CSV'], horizontal=True)
+    if method == 'Manual input':
+        st.write('Enter values for the selected model features.')
+        form_key = f'manual_{key}'
+        with st.form(form_key):
+            values = {}
+            columns = st.columns(2)
+            for i, feature in enumerate(features):
+                series = df[feature]
+                with columns[i % 2]:
+                    if pd.api.types.is_numeric_dtype(series):
+                        observed = series.replace([np.inf, -np.inf], np.nan).dropna()
+                        default = float(observed.median()) if not observed.empty else 0.0
+                        help_text = (f'Observed range: {observed.min():g} to {observed.max():g}'
+                                     if not observed.empty else 'No observed numeric values.')
+                        if pd.api.types.is_integer_dtype(series):
+                            values[feature] = st.number_input(feature, value=int(round(default)), step=1, help=help_text, key=f'{form_key}_{i}')
+                        else:
+                            values[feature] = st.number_input(feature, value=default, format='%.6f', help=help_text, key=f'{form_key}_{i}')
+                    else:
+                        options = series.dropna().unique().tolist()
+                        if options:
+                            values[feature] = st.selectbox(feature, options, key=f'{form_key}_{i}')
+                        else:
+                            st.caption(f'{feature}: no observed categories; using missing value.')
+                            values[feature] = np.nan
+            submitted = st.form_submit_button('Generate prediction', type='primary')
+        if submitted:
+            try:
+                out = predict_rows(pd.DataFrame([values], columns=features))
+                prediction = out['prediction'].iloc[0]
+                st.metric('Predicted outcome', str(prediction) if enc is not None else f'{prediction:,.4f}')
+                if enc is not None:
+                    st.write('Estimated class probabilities')
+                    for label in enc.classes_:
+                        probability = float(out[f'probability_{label}'].iloc[0])
+                        st.write(f'{label}: {probability:.1%}')
+                        st.progress(probability)
+                st.dataframe(out, hide_index=True)
+                st.download_button('Export prediction', out.to_csv(index=False), 'manual_prediction.csv', key='manual_export')
+            except Exception as e:
+                st.error(f'Prediction failed: {e}')
+    else:
+        st.download_button('Download input template', df[features].head(5).to_csv(index=False), 'template.csv')
+        new = st.file_uploader('Prediction CSV', type='csv', key='prediction')
+        if new:
+            try:
+                rows = pd.read_csv(new)
+                missing = [feature for feature in features if feature not in rows.columns]
+                if missing:
+                    st.error('Missing required features: ' + ', '.join(missing))
+                else:
+                    out = predict_rows(rows)
+                    st.dataframe(out)
+                    st.download_button('Export predictions', out.to_csv(index=False), 'predictions.csv')
+            except Exception as e:
+                st.error(str(e))
