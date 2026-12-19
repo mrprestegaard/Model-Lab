@@ -7,6 +7,7 @@ from engine import demo, train
 
 st.set_page_config(page_title='ModelLab',page_icon='🧪',layout='wide')
 
+
 # --------------------------------------------------
 # Custom ModelLab navigation styling
 # --------------------------------------------------
@@ -14,59 +15,60 @@ st.set_page_config(page_title='ModelLab',page_icon='🧪',layout='wide')
 st.markdown("""
 <style>
 
-    /* Navigation container */
-    div[data-baseweb="tab-list"] {
-        background-color: #E6DCF6;
-        border-radius: 12px;
-        padding: 8px;
-        gap: 8px;
-        width: 100%;
+    /* Navigation bar container */
+    [data-testid="stTabs"] [role="tablist"] {
+        display: flex !important;
+        width: 100% !important;
+        gap: 12px !important;
+        padding: 10px !important;
+        background-color: #E6DCF6 !important;
+        border-radius: 12px !important;
+        margin-top: 10px !important;
+        margin-bottom: 24px !important;
     }
 
-    /* Individual navigation tabs */
-    button[data-baseweb="tab"] {
-        flex: 1;
-        height: 52px;
-        border-radius: 8px;
-        padding: 10px 20px;
-        color: #30243F;
-        font-weight: 600;
+    /* Individual navigation buttons */
+    [data-testid="stTabs"] [role="tab"] {
+        flex: 1 0 auto !important;
+        min-height: 65px !important;
+        padding: 12px 24px !important;
+        border-radius: 8px !important;
+        background-color: transparent !important;
+        color: #30243F !important;
+        justify-content: center !important;
+        font-size: 20px !important;
+        font-weight: 700 !important;
     }
 
-    /* Navigation text */
-    button[data-baseweb="tab"] p {
-        font-size: 18px;
-        font-weight: 600;
+    /* Navigation button text */
+    [data-testid="stTabs"] [role="tab"] p,
+    [data-testid="stTabs"] [role="tab"] span {
+        font-size: 20px !important;
+        font-weight: 700 !important;
+        color: inherit !important;
     }
 
-    /* Active navigation tab */
-    button[data-baseweb="tab"][aria-selected="true"] {
-        background-color: #7854AD;
-        color: #FFFFFF;
+    /* Currently selected tab */
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+        background-color: #7854AD !important;
+        color: #FFFFFF !important;
     }
 
-    /* Active navigation text */
-    button[data-baseweb="tab"][aria-selected="true"] p {
-        color: #FFFFFF;
+    /* Hover effect */
+    [data-testid="stTabs"] [role="tab"]:hover:not([aria-selected="true"]) {
+        background-color: #D5C2ED !important;
+        color: #30243F !important;
     }
 
-    /* Navigation hover effect */
-    button[data-baseweb="tab"]:hover:not([aria-selected="true"]) {
-        background-color: #D5C2ED;
-        color: #30243F;
-    }
-
-    /* Remove default tab underline */
-    div[data-baseweb="tab-highlight"] {
-        display: none;
-    }
-
-    div[data-baseweb="tab-border"] {
-        display: none;
+    /* Remove default Streamlit tab underline */
+    [data-baseweb="tab-highlight"],
+    [data-baseweb="tab-border"] {
+        display: none !important;
     }
 
 </style>
 """, unsafe_allow_html=True)
+
 st.title('ModelLab | Machine Learning Studio')
 st.caption('Explore → Train → Evaluate → Explain → Predict')
 with st.sidebar:
