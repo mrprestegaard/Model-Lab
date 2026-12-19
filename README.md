@@ -1,284 +1,85 @@
-# 🔬 ModelLab
+# ModelLab — Interactive Machine Learning Studio
 
-### An Interactive Machine Learning Studio
+**v1.4 | Performance & Scalability**
 
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
-![Scikit-learn](https://img.shields.io/badge/Scikit--learn-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
-![Pandas](https://img.shields.io/badge/Pandas-150458?style=for-the-badge&logo=pandas&logoColor=white)
-![NumPy](https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white)
+ModelLab is a Streamlit application for exploratory data analysis, supervised learning, evaluation, statistical diagnostics, explainability, and inference using custom tabular data.
 
-**From raw data to actionable predictions — all within a single application.**
+## What's new in v1.4
 
-ModelLab is an interactive, end-to-end machine learning platform designed to simplify dataset exploration, model experimentation, performance evaluation, and predictive inference.
+- Up to 200,000 CSV rows, subject to 50 MB upload, 160 MiB parsed-frame and feature/category limits.
+- Quick Explore (10,000 training rows), Balanced (50,000), and Full Dataset (all eligible training rows).
+- Reproducible sampling after the train–holdout split; all modes compare against the same full holdout at fixed dataset, target, seed and split.
+- Model selection, optional CV (off by default), planned fit count, and bounded native CPU threads.
+- Histogram Gradient Boosting and SGD for classification and regression; traditional models retained.
+- Parse uploaded data and profile it once per session upload. Clear prior models when configuration changes.
+- Lazy navigation: only the active tab executes. Statistical diagnostics, permutation importance, model training and prediction run after a button press.
+- Sample large scatter plots and Q–Q plots; retain full-holdout predictive metrics. Compute permutation importance on up to 5,000 holdout rows with 3 repeats.
+- Batch prediction in chunks of 5,000 rows; export all predictions, preview first 100.
+- Report parsed-data memory, actual training/holdout sample counts, and model fit times.
+- Keep lavender theme, existing diagnostic types, and chart attribution: Visual created using ModelLab.
 
-Built with Python and Streamlit, ModelLab bridges the gap between traditional notebook-based data science workflows and accessible, deployable machine learning applications.
+## Workflow
 
----
+1. Select problem type, upload a CSV or use a built-in demo, and choose features/target.
+2. Start with Balanced mode or Quick Explore, select models, and train.
+3. Enable CV when model selection needs a more robust estimate; reserve a separate untouched final test set.
+4. Open Evaluate, Diagnostics, Explain, or Predict. Choose the model to inspect in the sidebar.
+5. Click Calculate statistical diagnostics, Calculate importance, or Generate prediction(s) when needed.
 
-## 🚀 Live Application
-Deployment Status: Temporarily Offline
+## Modeling and safeguards
 
-The public Streamlit deployment is temporarily disabled while security, input validation, and resource management enhancements are being implemented.
+Random splits presume independent rows; grouped or temporal data require alternative validation. Preprocessing is fit on training observations within each CV fold. Categorical features use sparse dropped-reference one-hot encoding where supported, except histogram boosting, which uses compact ordinal codes and native categorical handling (unseen values are treated as missing). Fixed regularization and tree settings are illustrative; Lasso and Elastic Net depend on target scale. Training–CV gap >= 0.10 is only a screening heuristic.
 
-ModelLab remains fully available as an open-source project and can be run locally using the installation instructions below.
+Classification probability diagnostics are class-v-rest; probabilities are not calibrated. Shapiro–Wilk and diagnostic plots are descriptive. Classical OLS inference uses the model's fitted training sample and is withheld above 150 encoded features or 3 million design cells, or for rank-deficient designs. It ignores preprocessing and model-selection uncertainty. Neither importance nor coefficients establish causation.
 
-Public deployment will resume following additional development and testing.
+A 200,000-row file is not a guarantee of successful cloud training. Preview and full dataset modes are bounded by memory, feature count (50), category cardinality (100 per selected categorical feature), target classes (20), upload size, encoded dimensionality, and hosting resources. Random forests are bounded to depth 16, minimum leaf size 3, and 100 trees. CV is sequential and native thread pools are limited during fitting. Prediction exports are capped at 60 MiB. Public deployments must use public, non-sensitive or synthetic data.
 
-[**Launch ModelLab →**](https://model-lab-muhwxfjnn97mcs2vwyjyw4.streamlit.app/)
+## Synthetic benchmark
 
-![Deployment](https://img.shields.io/badge/Deployment-Temporarily_Offline-orange?style=for-the-badge)
+Python 3.12, scikit-learn 1.8.0; execution environment, not Streamlit Cloud. Eight numeric and one low-cardinality categorical feature; three selected models; no CV; fixed 75/25 random split. Peak RSS includes the entire Python process.
 
-No local installation required. Upload a dataset, configure a model, and start exploring.
+| Rows | Mode | Task | Training rows | Holdout | Engine wall time | Peak RSS |
+|---:|---|---|---:|---:|---:|---:|
+| 10,000 | Full | Classification | 7,500 | 2,500 | 0.402 s | 137.0 MiB |
+| 50,000 | Full | Classification | 37,500 | 12,500 | 1.214 s | 160.3 MiB |
+| 100,000 | Full | Classification | 75,000 | 25,000 | 2.041 s | 187.6 MiB |
+| 200,000 | Full | Classification | 150,000 | 50,000 | 4.244 s | 242.1 MiB |
+| 200,000 | Balanced | Classification | 50,000 | 50,000 | 2.506 s | 188.2 MiB |
+| 200,000 | Full | Regression | 150,000 | 50,000 | 2.755 s | 247.5 MiB |
 
----
+Classification: dummy prior, logistic regression and histogram gradient boosting. Regression: dummy mean, ridge and histogram gradient boosting. Timing excludes CSV upload, browser rendering and concurrent sessions. Actual timings depend on hardware and data.
 
-## 🎯 Project Motivation
-
-Machine learning extends far beyond training a model. A successful predictive solution requires thoughtful data exploration, consistent preprocessing, reliable evaluation, interpretability, and a practical mechanism for generating predictions.
-
-ModelLab was developed to bring these components together into a reusable, interactive application that supports both classification and regression workflows.
-
-The project emphasizes:
-
-- Reproducible machine learning workflows
-- Modular application architecture
-- Data leakage prevention
-- Model interpretability
-- Accessible predictive analytics
-- Continuous development and testing
-
----
-
-## ✨ Application Features
-
-### 📊 Explore — Understand Your Data
-
-- Upload custom CSV datasets or explore built-in sample datasets.
-- Examine dataset dimensions, data types, and descriptive statistics.
-- Identify missing values and unique feature values.
-- Explore numerical and categorical distributions.
-- Select relevant features and prediction targets.
-
-### ⚙️ Train — Build Predictive Models
-
-- Support for classification and regression problems.
-- Configurable train-test splits and random seeds.
-- Automated preprocessing of numerical and categorical features.
-- Train and compare multiple machine learning algorithms.
-- Consistent preprocessing through Scikit-learn pipelines.
-
-### 📈 Evaluate — Measure Model Performance
-
-Compare predictive models using appropriate evaluation metrics.
-
-| Classification | Regression |
-|---|---|
-| Accuracy | Mean Absolute Error |
-| F1 Score | Root Mean Squared Error |
-| Classification performance | R² Score |
-
-Evaluate model performance on held-out data rather than relying exclusively on training performance.
-
-### 🔍 Explain — Understand Model Behavior
-
-- Analyze permutation-based feature importance.
-- Identify influential predictive variables.
-- Investigate how model performance changes when feature information is disrupted.
-- Support more transparent interpretation of machine learning results.
-
-### 🔮 Predict — Turn Models into Decisions
-
-Generate predictions using two complementary inference methods:
-
-**Interactive Predictions**
-
-Dynamically generated input forms allow users to enter feature values directly into the application. Input fields adapt to the uploaded dataset, including numerical fields and categorical dropdowns.
-
-**Batch Predictions**
-
-Upload a new CSV dataset, apply the trained model, and export prediction results for multiple observations.
-
-Classification models additionally return estimated class probabilities.
-
----
-
-## 🧠 Supported Machine Learning Models
-
-| Algorithm | Problem Type | Approach |
-|---|---|---|
-| Logistic Regression | Classification | Linear |
-| Random Forest Classifier | Classification | Ensemble |
-| Ridge Regression | Regression | Regularized linear |
-| Random Forest Regressor | Regression | Ensemble |
-
-ModelLab provides both linear and nonlinear modeling approaches, allowing users to investigate differences in predictive performance and feature relationships.
-
----
-
-## 🏗️ Machine Learning Architecture
-
-```mermaid
-flowchart TD
-    A[Raw Dataset] --> B[Exploratory Data Analysis]
-    B --> C[Feature and Target Selection]
-    C --> D[Train-Test Split]
-    D --> E[Training Data]
-    D --> F[Held-Out Test Data]
-    E --> G[Fit Preprocessing Pipeline]
-    G --> H[Model Training]
-    H --> I[Trained ML Pipeline]
-    F --> J[Model Evaluation]
-    I --> J
-    I --> K[Feature Importance]
-    I --> L[Predictive Inference]
-    M[Manual Input or CSV] --> L
-    L --> N[Prediction Results]
-```
-
-### Preprocessing Pipeline
-
-| Feature Type | Transformation |
-|---|---|
-| Numerical | Missing value imputation and standardization |
-| Categorical | Missing value imputation and one-hot encoding |
-| New observations | Transformation using the fitted preprocessing pipeline |
-
-Preprocessing transformations are fitted on training data only, reducing the risk of data leakage and maintaining consistency between training and inference.
-
----
-
-## 📂 Repository Structure
-
-```text
-ModelLab/
-├── app.py
-├── engine.py
-├── requirements.txt
-├── README.md
-├── .gitignore
-├── tests/
-│   └── test_engine.py
-└── .github/
-    └── workflows/
-        └── tests.yml
-```
-
-| Component | Responsibility |
-|---|---|
-| `app.py` | Application interface, visualizations, and user interactions |
-| `engine.py` | Preprocessing, training, evaluation, and prediction logic |
-| `tests/` | Automated machine learning engine tests |
-| `.github/workflows/` | Continuous integration |
-| `requirements.txt` | Dependency management |
-
-The separation of application logic and machine learning functionality supports maintainability, testing, and future model expansion.
-
----
-
-## 💻 Running Locally
-
-Clone the repository:
-
+Reproduce with:
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
-cd ModelLab
+python benchmark.py --rows 200000 --mode "Full Dataset"
+python benchmark.py --rows 200000 --mode "Balanced"
+python benchmark.py --rows 200000 --mode "Full Dataset" --task Regression
 ```
 
-Create a virtual environment:
+## Local setup
+
+Python 3.11 or 3.12 recommended.
 
 ```bash
 python -m venv .venv
-```
-
-Activate the environment on Windows:
-
-```bash
-.venv\Scripts\activate
-```
-
-Install dependencies:
-
-```bash
+# macOS/Linux: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-Launch the application:
-
-```bash
 streamlit run app.py
+python -m unittest discover -s tests -v
 ```
 
-The application will be available at `http://localhost:8501`.
+Streamlit >= 1.55 is required for state-tracking lazy tabs.
 
----
+## Repository
 
-## 🧪 Testing and Reliability
+- `app.py` — Streamlit interface
+- `engine.py` — model training and evaluation
+- `performance.py` — bounded data ingestion, sampling and batched inference
+- `diagnostics.py` — statistical diagnostics
+- `benchmark.py` — reproducible synthetic performance benchmarks
+- `requirements.txt` — dependencies
+- `tests/` — automated checks
+- `.streamlit/config.toml` — existing lavender theme
 
-ModelLab includes automated testing of its core machine learning engine and a GitHub Actions workflow for continuous integration.
-
-Key methodological considerations include:
-
-- Separation of training and evaluation data
-- Training-only preprocessing
-- Reproducible random seeds
-- Consistent training and inference transformations
-- Modular, independently testable components
-
----
-
-## 🛠️ Development Roadmap
-
-ModelLab is an actively evolving machine learning portfolio project.
-
-### Completed
-
-- [x] Interactive Streamlit application
-- [x] Custom dataset ingestion
-- [x] Exploratory data analysis
-- [x] Automated preprocessing pipelines
-- [x] Classification and regression models
-- [x] Model performance comparison
-- [x] Permutation feature importance
-- [x] Batch predictions
-- [x] Dynamic manual prediction interface
-- [x] Automated testing and continuous integration
-
-### Planned Enhancements
-
-- [ ] Cross-validation and hyperparameter optimization
-- [ ] Advanced classification diagnostics
-- [ ] Interactive decision threshold adjustment
-- [ ] SHAP-based model explanations
-- [ ] Neural network integration with PyTorch
-- [ ] Automated data quality and leakage warnings
-- [ ] Model persistence and versioning
-- [ ] Data drift detection
-- [ ] LLM-assisted interpretation of model results
-- [ ] Downloadable model evaluation reports
-
----
-
-## ⚠️ Limitations
-
-ModelLab is intended for exploratory machine learning, education, and model experimentation.
-
-Model performance depends on dataset quality, feature selection, sample size, and the suitability of the selected algorithm. Feature importance should not be interpreted as evidence of causation, and classification probabilities may require calibration before use in high-stakes decisions.
-
----
-
-## 👩‍💻 About the Developer
-
-**Madeline Prestegaard**
-
-Data Analyst | M.S. Data Science
-
-Interested in applied machine learning, predictive analytics, natural language processing, and the development of practical, scalable data science solutions.
-
-ModelLab is an independent portfolio project focused on transforming machine learning concepts into accessible, interactive applications.
-
-[Connect with me on LinkedIn](https://www.linkedin.com/in/m-prestegaard/)
-
----
-
-*Built with curiosity, data, and a commitment to continuous learning.*
+Neural Network Studio is planned separately. ModelLab is an independent educational portfolio project, not a production or high-stakes decision system.

@@ -42,10 +42,10 @@ def ols_inference(model, X, y):
     prep = model.named_steps["prep"]
     if model.named_steps["model"].__class__.__name__ != "LinearRegression":
         raise ValueError("Classical OLS inference is only supported for Ordinary Least Squares.")
-    transformed = prep.transform(X)
-    n, d = transformed.shape
+    n, d = len(X), len(prep.get_feature_names_out())
     if d > 150 or n * (d + 1) > 3_000_000:
         raise ValueError("OLS inference limited to 150 encoded features and 3 million design cells.")
+    transformed = prep.transform(X)
     if hasattr(transformed, "toarray"):
         transformed = transformed.toarray()
     design = np.column_stack([np.ones(n), np.asarray(transformed, float)])
