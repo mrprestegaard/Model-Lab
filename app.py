@@ -6,6 +6,67 @@ from sklearn.metrics import confusion_matrix
 from engine import demo, train
 
 st.set_page_config(page_title='ModelLab',page_icon='🧪',layout='wide')
+
+# --------------------------------------------------
+# Custom ModelLab navigation styling
+# --------------------------------------------------
+
+st.markdown("""
+<style>
+
+    /* Navigation container */
+    div[data-baseweb="tab-list"] {
+        background-color: #E6DCF6;
+        border-radius: 12px;
+        padding: 8px;
+        gap: 8px;
+        width: 100%;
+    }
+
+    /* Individual navigation tabs */
+    button[data-baseweb="tab"] {
+        flex: 1;
+        height: 52px;
+        border-radius: 8px;
+        padding: 10px 20px;
+        color: #30243F;
+        font-weight: 600;
+    }
+
+    /* Navigation text */
+    button[data-baseweb="tab"] p {
+        font-size: 18px;
+        font-weight: 600;
+    }
+
+    /* Active navigation tab */
+    button[data-baseweb="tab"][aria-selected="true"] {
+        background-color: #7854AD;
+        color: #FFFFFF;
+    }
+
+    /* Active navigation text */
+    button[data-baseweb="tab"][aria-selected="true"] p {
+        color: #FFFFFF;
+    }
+
+    /* Navigation hover effect */
+    button[data-baseweb="tab"]:hover:not([aria-selected="true"]) {
+        background-color: #D5C2ED;
+        color: #30243F;
+    }
+
+    /* Remove default tab underline */
+    div[data-baseweb="tab-highlight"] {
+        display: none;
+    }
+
+    div[data-baseweb="tab-border"] {
+        display: none;
+    }
+
+</style>
+""", unsafe_allow_html=True)
 st.title('ModelLab | Machine Learning Studio')
 st.caption('Explore → Train → Evaluate → Explain → Predict')
 with st.sidebar:
