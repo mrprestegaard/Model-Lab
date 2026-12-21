@@ -1,4 +1,4 @@
-"""ModelLab v1.6 — Streamlit interface."""
+"""ModelLab v1.7 — Workspace navigation."""
 from io import BytesIO
 from hashlib import sha256
 import matplotlib
@@ -19,7 +19,7 @@ from performance import (MAX_ROWS, MAX_UPLOAD_MB, MAX_FEATURES, MAX_CATEGORIES,
 from threadpoolctl import threadpool_limits
 from diagnostics import residual_summary, class_probability_summary, ols_inference
 from neural_ui import render_nn, clear_nn
-from feature_engineering import required_inputs, is_numeric
+from feature_engineering import required_inputs, is_numeric, validate_selection
 from feature_ui import render_studio, clear_recipe, manual_raw_values
 
 st.set_page_config(page_title="ModelLab", page_icon="🧪", layout="wide")
@@ -28,30 +28,29 @@ WATERMARK = "Visual created using ModelLab"
 
 st.markdown("""
 <style>
-[data-testid="stTabs"] [role="tablist"] {
-    display:flex !important; width:100% !important; gap:12px !important;
-    padding:10px !important; background:#E6DCF6 !important;
-    border-radius:12px !important; margin-top:10px !important; margin-bottom:24px !important;
-    overflow-x:auto !important;
+[data-testid="stSidebar"] { background:#17131C; }
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color:#E6DCF6; }
+[data-testid="stSidebar"] h1, [data-testid="stSidebar"] h2,
+[data-testid="stSidebar"] h3 { color:#FFFFFF; }
+[data-testid="stSidebar"] [data-testid="stButton"] button {
+    justify-content:flex-start; text-align:left; min-height:42px;
+    border-radius:8px; padding:8px 14px; font-weight:600;
 }
-[data-testid="stTabs"] [role="tab"] {
-    flex:1 0 auto !important; min-height:65px !important; padding:12px 20px !important;
-    border-radius:8px !important; background:transparent !important; color:#30243F !important;
-    justify-content:center !important; font-size:20px !important; font-weight:700 !important;
+[data-testid="stSidebar"] button[kind="secondary"] {
+    color:#E6DCF6; background:transparent; border:1px solid transparent;
 }
-[data-testid="stTabs"] [role="tab"] p, [data-testid="stTabs"] [role="tab"] span {
-    font-size:20px !important; font-weight:700 !important; color:inherit !important;
+[data-testid="stSidebar"] button[kind="secondary"]:hover:not(:disabled) {
+    background:#30243F; border-color:#7854AD; color:white;
 }
-[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
-    background:#7854AD !important; color:#FFFFFF !important;
+[data-testid="stSidebar"] button[kind="primary"] {
+    color:#FFFFFF; background:#7854AD; border-color:#7854AD;
 }
-[data-testid="stTabs"] [role="tab"]:hover:not([aria-selected="true"]) {
-    background:#D5C2ED !important; color:#30243F !important;
-}
-[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {display:none !important;}
+[data-testid="stSidebar"] button:disabled { opacity:.45; }
+[data-testid="stSidebar"] button[kind="primary"] p { color:white; }
+[data-testid="stExpander"] summary { border-radius:8px; }
 </style>
 """, unsafe_allow_html=True)
-
 
 def figure(title, xlabel="", ylabel="", figsize=(7, 4)):
     # Direct Figure instances avoid global pyplot figure state between sessions.
@@ -109,19 +108,26 @@ def safe_csv(data, header=True):
     return out.to_csv(index=False,header=header)
 
 
-st.title("ModelLab | Machine Learning Studio")
-st.caption("Explore data, engineer features, compare models, assess statistical assumptions, and generate predictions.")
-st.info("Public demonstration: upload only synthetic, public, or non-sensitive data. "
-        "Uploaded data is processed in this app's hosting environment.")
+# Data, applied configuration, and model results are non-widget session state.
+# Moving between workspaces therefore does not discard a dataset or retrain models.
+NAVIGATION = {
+    "DATA": ("Home", "Explore", "Feature Engineering"),
+    "MODELING": ("Train Models", "Neural Networks"),
+    "ANALYSIS": ("Evaluate", "Diagnostics", "Explain"),
+    "OUTPUT": ("Predict",),
+}
+
+
 def clear_results():
-    for k in ("result","importance","manual_result","diag_requested","diag_cache","batch_result","model_selected","model_context"):
-        st.session_state.pop(k,None)
+    for k in ("result", "importance", "manual_result", "diag_requested", "diag_cache",
+              "batch_result", "chosen_model", "model_selected", "model_context", "diag_label", "prediction_method_choice"):
+        st.session_state.pop(k, None)
 
 
 def clear_dataset():
-    st.session_state.pop("dataset",None)
-    st.session_state.pop("dataset_profile",None)
-    st.session_state.pop("distribution_cache",None)
+    for k in ("dataset", "dataset_profile", "dataset_config", "dataset_name",
+              "distribution_cache", "training_settings", "nn_config_draft", "applied_recipe", "nn_method_choice"):
+        st.session_state.pop(k, None)
     clear_results()
     clear_nn()
     clear_recipe()
@@ -129,127 +135,276 @@ def clear_dataset():
 
 def session_compute(key, fn):
     """One active model's diagnostics; never place uploaded data in a shared cache."""
-    cache = st.session_state.setdefault("diag_cache",{})
+    cache = st.session_state.setdefault("diag_cache", {})
     if key not in cache:
-        cache[key]=fn()
+        cache[key] = fn()
     return cache[key]
 
 
-with st.sidebar:
-    st.header("Model configuration")
-    task=st.radio("Problem type",["Classification","Regression"])
-    upload=st.file_uploader("Upload CSV (optional)",type="csv",key="training_upload",on_change=clear_dataset)
-    test=st.slider("Holdout fraction",.15,.40,.20,.05)
-    seed=st.number_input("Random seed",0,99999,52)
-    st.subheader("Performance settings")
-    mode=st.radio("Training mode",list(MODE_LIMITS),index=1,
-                  help="Only training rows are sampled. The holdout stays fixed.")
-    use_cv=st.checkbox("Run cross-validation",value=False,
-                       help="Each fold adds another model fit. Enable only when needed.")
-    folds=st.slider("CV folds",2,5,3) if use_cv else 0
+def navigate(page):
+    st.session_state.workspace_page = page
 
-try:
-    # The upload callback invalidates this state when a file changes.
-    marker=("upload",upload.name,upload.size) if upload is not None else ("demo",task)
-    saved=st.session_state.get("dataset")
-    if not saved or saved[0]!=marker:
-        clear_dataset()
-        if upload is not None:
-            df=read_csv_bounded(upload)
-            source_id=sha256(upload.getbuffer()).hexdigest()
-        else:
-            df=demo(task)
-            source_id=f"demo_{task}"
-        st.session_state.dataset_profile=profile_dataset(df)
-        st.session_state.dataset=(marker,source_id,df)
+
+def active_recipe(target):
+    return tuple(r for r in st.session_state.get("feature_rules", ()) if target not in r.sources)
+
+
+def feature_options(df, target, recipe):
+    return [c for c in df if c != target] + [r.name for r in recipe]
+
+
+def default_features(df, profile, target, recipe=()):
+    # Work with wide datasets without exceeding the engine's selection cap.
+    return ([c for c in df if c != target and
+             (is_numeric(df[c]) or profile.loc[c, "Unique"] <= MAX_CATEGORIES)]
+            + [r.name for r in recipe])[:MAX_FEATURES]
+
+
+def config_revision():
+    st.session_state.config_revision = st.session_state.get("config_revision", 0) + 1
+
+
+def install_dataset(df, source_id, name, task):
+    # Parse and profile before discarding the previous session (failed loads are safe).
+    info = profile_dataset(df)
+    target = df.columns[-1]
+    config = (task, target, tuple(default_features(df, info[0], target)), .20, 52)
+    clear_dataset()
+    st.session_state.dataset = (source_id, df)
+    st.session_state.dataset_profile = info
+    st.session_state.dataset_name = name
+    st.session_state.dataset_config = config
+    st.session_state.applied_recipe = ()
+    config_revision()
+    navigate("Explore")
+    st.rerun()
+
+
+st.session_state.setdefault("workspace_page", "Home")
+# Clear any legacy v1.6 session layout if a running browser survives a code reload.
+if st.session_state.get("dataset") is not None and (
+    len(st.session_state.dataset) != 2 or "dataset_config" not in st.session_state
+):
+    clear_dataset()
+ready = st.session_state.get("dataset") is not None
+if not ready:
+    navigate("Home")
+page = st.session_state.workspace_page
+with st.sidebar:
+    st.header("🧪 ModelLab")
+    st.caption("Machine Learning Studio")
+    for group, pages in NAVIGATION.items():
+        st.caption(group)
+        for destination in pages:
+            st.button(destination, key=f"nav_{destination}",
+                      type="primary" if destination == page else "secondary",
+                      width="stretch", disabled=(not ready and destination != "Home"),
+                      on_click=navigate, args=(destination,))
+    st.divider()
+    if ready:
+        st.caption("Dataset loaded for this session")
     else:
-        _,source_id,df=saved
-    profile,missing_cells,frame_mb=st.session_state.dataset_profile
-except Exception as exc:
-    st.error(str(exc) if isinstance(exc,ValueError) else f"Could not read CSV: {type(exc).__name__}")
+        st.caption("Choose a dataset on Home to begin.")
+
+if page == "Home":
+    st.title("Welcome to ModelLab")
+    st.caption("Your interactive machine learning workspace.")
+    if ready:
+        with st.container(border=True):
+            st.subheader("Continue your session")
+            st.text(st.session_state.dataset_name)
+            st.caption(f"{len(st.session_state.dataset[1]):,} rows · {len(st.session_state.dataset[1].columns)} columns")
+            st.button("Resume workspace", type="primary", on_click=navigate, args=("Explore",))
+            st.caption("Loading a different dataset below will replace this session, including its trained models and feature recipe.")
+    st.subheader("Start with a dataset")
+    left, right = st.columns(2)
+    with left:
+        with st.container(border=True):
+            st.subheader("Use a sample dataset")
+            st.caption("Explore a built-in example without uploading a file.")
+            samples = {"Breast cancer — classification": "Classification",
+                       "Diabetes — regression": "Regression"}
+            sample = st.radio("Sample dataset", list(samples), key="home_sample")
+            st.caption("Educational examples only; not for clinical decisions.")
+            if st.button("Load sample dataset", type="primary", width="stretch"):
+                try:
+                    task = samples[sample]
+                    install_dataset(demo(task), f"demo_{task}", sample, task)
+                except Exception as exc:
+                    st.error(f"Could not load sample: {type(exc).__name__}")
+    with right:
+        with st.container(border=True):
+            st.subheader("Upload your own data")
+            st.caption(f"CSV · up to {MAX_ROWS:,} rows · {MAX_UPLOAD_MB} MB")
+            upload = st.file_uploader("Training dataset", type="csv", key="home_upload")
+            upload_task = st.radio("Problem type", ["Classification", "Regression"], key="home_task",
+                                   horizontal=True, help="Classification predicts a category; regression predicts a quantity.")
+            if st.button("Load uploaded dataset", type="primary", disabled=upload is None, width="stretch"):
+                try:
+                    with st.spinner("Reading and profiling dataset…"):
+                        incoming = read_csv_bounded(upload)
+                        source_id = sha256(upload.getbuffer()).hexdigest()
+                        install_dataset(incoming, source_id, upload.name, upload_task)
+                except Exception as exc:
+                    st.error(str(exc) if isinstance(exc, ValueError) else f"Could not read CSV: {type(exc).__name__}")
+    st.info("Public demonstration: upload only synthetic, public, or non-sensitive data. "
+            "Uploads are processed in this app's hosting environment.")
+    st.caption("After loading, confirm the target and input features before training. Nothing trains automatically.")
     st.stop()
 
-with st.sidebar:
-    st.caption(f"{len(df):,} rows · {len(df.columns)} columns · {frame_mb:.1f} MiB (parsed DataFrame)")
-    target=st.selectbox("Target",df.columns,index=len(df.columns)-1,key=f"target_{source_id}")
-    recipe=tuple(r for r in st.session_state.get("feature_rules",()) if target not in r.sources)
-    options=[c for c in df if c!=target]+[r.name for r in recipe]
-    feature_key=f"features_{source_id}_{target}"
-    default_features=[c for c in df if c!=target and (is_numeric(df[c]) or profile.loc[c,"Unique"]<=MAX_CATEGORIES)]
-    default_features+= [r.name for r in recipe]
-    prior=st.session_state.get(feature_key)
-    pending=st.session_state.pop("pending_feature",None)
-    if prior is not None:
-        updated=[c for c in prior if c in options]
-        if pending in options and pending not in updated:
-            updated.append(pending)
-        if updated!=prior:
-            st.session_state[feature_key]=updated
-    feature_defaults={"default":default_features} if feature_key not in st.session_state else {}
-    features=st.multiselect("Features (exclude IDs and leakage)",options,key=feature_key,**feature_defaults)
-    raw_features=required_inputs(features,recipe)
-    if recipe:
-        st.caption(f"{len(recipe)} feature rules available · {len(raw_features)} original input fields required.")
-    if any(not is_numeric(df[c]) and profile.loc[c,"Unique"]>MAX_CATEGORIES for c in df if c!=target):
-        st.caption("High-cardinality categorical fields are excluded by default; you may use them as sources for engineered features.")
-    if any(c in df and not is_numeric(df[c]) and profile.loc[c,"Unique"]>MAX_CATEGORIES for c in features):
-        st.warning("High-cardinality categorical feature selected. Create a grouped or extracted feature, then deselect the original field.")
-    available=list(make_models(task,int(seed)))
-    defaults=(["Dummy (prior)","Logistic Regression","Histogram Gradient Boosting"]
-              if task=="Classification" else ["Dummy (mean)","Ridge Regression","Histogram Gradient Boosting"])
-    selected=st.multiselect("Models to train",available,default=defaults,key=f"models_{task}")
-    cap=MODE_LIMITS[mode]
+source_id, df = st.session_state.dataset
+profile, missing_cells, frame_mb = st.session_state.dataset_profile
+task, target, features, test, seed = st.session_state.dataset_config
+recipe = active_recipe(target)
+
+# A recipe edit is intentional: synchronize selected features and invalidate stale fits.
+pending = st.session_state.pop("pending_feature", None)
+if recipe != st.session_state.get("applied_recipe", ()):
+    allowed = feature_options(df, target, recipe)
+    features = tuple(c for c in features if c in allowed)
+    if pending in allowed and pending not in features and len(features) < MAX_FEATURES:
+        features += (pending,)
+    st.session_state.dataset_config = (task, target, features, test, seed)
+    st.session_state.applied_recipe = recipe
+    clear_results()
+    clear_nn()
+    config_revision()
+    st.info("Feature recipe updated. Retrain models to use the current recipe.")
+
+# Top-of-page dataset context, available in every analytical workspace.
+st.text(st.session_state.dataset_name)
+st.caption(f"{len(df):,} rows · {len(df.columns)} original columns · {task} · Target: {target} · "
+           f"{len(features)} selected features · {test:.0%} holdout · Seed {seed}")
+config_prefix = f"cfg_{st.session_state.config_revision}"
+with st.expander("Dataset configuration", expanded=(page == "Explore")):
+    st.caption("Edit the shared configuration here. Changes only take effect when you apply them; applying a change clears any trained models.")
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        draft_task = st.radio("Problem type", ["Classification", "Regression"],
+                              index=["Classification", "Regression"].index(task), key=f"{config_prefix}_task")
+    with col2:
+        draft_target = st.selectbox("Target (outcome to predict)", list(df.columns),
+                                    index=list(df.columns).index(target), key=f"{config_prefix}_target")
+    with col3:
+        draft_test = st.slider("Holdout fraction", .15, .40, test, .05, key=f"{config_prefix}_test")
+        draft_seed = st.number_input("Random seed", 0, 99999, int(seed), key=f"{config_prefix}_seed")
+    draft_recipe = active_recipe(draft_target)
+    options = feature_options(df, draft_target, draft_recipe)
+    defaults = list(features) if draft_target == target else default_features(df, profile, draft_target, draft_recipe)
+    # When returning to a workspace, widget cleanup cannot change the applied selection.
+    draft_features = st.multiselect("Features (exclude IDs and leakage)", options,
+                      default=[c for c in defaults if c in options],
+                      key=f"{config_prefix}_features_{draft_target}")
+    st.caption(f"{len(draft_features)} selected · up to {MAX_FEATURES} allowed · {len(draft_recipe)} available feature rules")
+    if any(c in df and not is_numeric(df[c]) and profile.loc[c, "Unique"] > MAX_CATEGORIES for c in draft_features):
+        st.warning("A high-cardinality text feature is selected. Engineer a grouped or extracted feature, then deselect the original if needed.")
+    draft = (draft_task, draft_target, tuple(draft_features), draft_test, int(draft_seed))
+    changed = draft != st.session_state.dataset_config
+    if changed:
+        st.warning("Unapplied changes. Workspaces still use the configuration shown above.")
+    apply, reset = st.columns(2)
+    with apply:
+        if st.button("Apply configuration", type="primary", disabled=not changed, width="stretch"):
+            try:
+                validate_selection(df, draft_target, draft_features, draft_recipe)
+                st.session_state.dataset_config = draft
+                st.session_state.applied_recipe = draft_recipe
+                st.session_state.pop("training_settings", None)
+                st.session_state.pop("feature_preview", None)
+                clear_results()
+                clear_nn()
+                config_revision()
+                st.rerun()
+            except ValueError as exc:
+                st.error(str(exc))
+    with reset:
+        if st.button("Discard unapplied changes", disabled=not changed, width="stretch"):
+            config_revision()
+            st.rerun()
+if changed:
+    st.warning("Dataset configuration has unapplied edits. Apply or discard them above before training or engineering features.")
+
+features = list(features)
+raw_features = required_inputs(features, recipe)
+nn_context = (source_id, task, target, tuple(features), test, int(seed), recipe)
+nn_saved = st.session_state.get("nn_result")
+if nn_saved and nn_saved[0] != nn_context:
+    clear_nn()
+stored = st.session_state.get("result")
+if stored and stored[0][:7] != nn_context:
+    clear_results()
+    stored = None
+
+if page == "Feature Engineering":
+    if not changed:
+        render_studio(df, target, task, test, int(seed), source_id, table, safe_csv)
+    st.stop()
+
+if page == "Neural Networks":
+    if not changed:
+        render_nn(df, target, features, task, test, int(seed), nn_context, stored,
+                  figure, show_figure, table, metric_grid, safe_csv, feature_rules=recipe)
+    st.stop()
+
+if page == "Train Models":
+    st.header("Train models")
+    st.caption("Select algorithms and the amount of computation. All models use the applied dataset configuration.")
+    available = list(make_models(task, int(seed)))
+    defaults = (["Dummy (prior)", "Logistic Regression", "Histogram Gradient Boosting"]
+                if task == "Classification" else ["Dummy (mean)", "Ridge Regression", "Histogram Gradient Boosting"])
+    previous_settings = st.session_state.get("training_settings", ("Balanced", False, 3, defaults))
+    col1, col2 = st.columns(2)
+    with col1:
+        selected = st.multiselect("Models to train", available,
+                                  default=[m for m in previous_settings[3] if m in available], key=f"train_models_{task}")
+        mode = st.radio("Training mode", list(MODE_LIMITS), index=list(MODE_LIMITS).index(previous_settings[0]),
+                        help="Only training rows are sampled. The holdout stays fixed.", key="train_mode")
+    with col2:
+        use_cv = st.checkbox("Run cross-validation", value=previous_settings[1],
+                             help="Each fold adds another model fit. Enable only when needed.", key="train_cv")
+        fold_setting = st.slider("CV folds", 2, 5, previous_settings[2], disabled=not use_cv, key="train_folds")
+    st.session_state.training_settings = (mode, use_cv, fold_setting, list(selected))
+    folds = fold_setting if use_cv else 0
+    cap = MODE_LIMITS[mode]
     st.caption(f"{len(selected)*(1+folds)} planned model fits. Actual CV folds may be reduced for small datasets.")
     if cap is None:
         st.warning("Full Dataset uses all eligible training rows and may exceed free hosting resources.")
     else:
         st.caption(f"Up to {cap:,} training rows; full holdout used for metrics.")
-    run=st.button("Train selected models",type="primary",disabled=not features or not selected,width="stretch")
-    if st.button("Clear trained models / free memory",width="stretch"):
+    training_key = nn_context + (folds, mode, tuple(selected))
+    col1, col2 = st.columns(2)
+    with col1:
+        run = st.button("Train selected models", type="primary", disabled=changed or not features or not selected, width="stretch")
+    with col2:
+        if st.button("Clear traditional models / free memory", width="stretch"):
+            clear_results()
+    if run:
         clear_results()
-        clear_nn()
+        try:
+            if task == "Classification" and profile.loc[target, "Unique"] > 20:
+                raise ValueError("Classification is limited to 20 target classes.")
+            validate_selection(df, target, features, recipe)
+            with st.spinner("Training selected models and calculating validation scores…"):
+                result = train(df, target, features, task, test, int(seed), folds, return_details=True,
+                               selected_models=selected, max_train_rows=cap, feature_rules=recipe)
+                if "Ordinary Least Squares" not in result[1]:
+                    result[5].pop("X_train", None)
+                    result[5].pop("y_train", None)
+                st.session_state.result = (training_key, result)
+        except Exception as exc:
+            st.error(str(exc) if isinstance(exc, ValueError) else f"Training failed: {type(exc).__name__}")
+    fitted = st.session_state.get("result")
+    if fitted:
+        st.success(f"{len(fitted[1][1])} models trained and ready to evaluate.")
+        if fitted[0] != training_key:
+            st.info("Training settings have changed. Existing results remain available until you train again.")
+        st.button("Continue to Evaluate", type="primary", on_click=navigate, args=("Evaluate",))
+    else:
+        st.info("Click Train selected models to begin. No model fits run just from navigating between pages.")
+    st.stop()
 
-key=(source_id,task,target,tuple(features),test,int(seed),recipe,folds,mode,tuple(selected))
-nn_context=key[:7]
-nn_saved=st.session_state.get("nn_result")
-if nn_saved and nn_saved[0]!=nn_context:
-    clear_nn()
-stored=st.session_state.get("result")
-if stored and stored[0]!=key:
-    clear_results()
-if run:
-    clear_results()
-    try:
-        if task=="Classification" and profile.loc[target,"Unique"]>20:
-            raise ValueError("Classification is limited to 20 target classes.")
-        if len(features)>MAX_FEATURES:
-            raise ValueError(f"Select at most {MAX_FEATURES} input features.")
-        with st.spinner("Training selected models and calculating validation scores…"):
-            result=train(df,target,features,task,test,int(seed),folds,return_details=True,
-                         selected_models=selected,max_train_rows=cap,feature_rules=recipe)
-            # Only OLS inference needs the raw training matrix after fitting.
-            if "Ordinary Least Squares" not in result[1]:
-                result[5].pop("X_train",None)
-                result[5].pop("y_train",None)
-            st.session_state.result=(key,result)
-    except Exception as exc:
-        st.error(str(exc) if isinstance(exc,ValueError) else f"Training failed: {type(exc).__name__}")
-
-explore,engineering,evaluate,diagnostics,explain,predict,neural=st.tabs(
-    ["Explore","Feature Engineering","Evaluate","Diagnostics","Explain","Predict","Neural Networks"],on_change="rerun",key="active_tab"
-)
-
-if engineering.open:
-    with engineering:
-        render_studio(df,target,task,test,int(seed),source_id,table,safe_csv)
-
-if neural.open:
-    with neural:
-        render_nn(df,target,features,task,test,int(seed),nn_context,st.session_state.get("result"),
-                  figure,show_figure,table,metric_grid,safe_csv,feature_rules=recipe)
-
-if explore.open:
-    with explore:
+if page == "Explore":
+    with st.container():
         st.header("Explore the dataset")
         metric_grid([("Rows", f"{len(df):,}"), ("Columns", len(df.columns)),
                      ("Missing cells", f"{missing_cells:,}"), ("Parsed memory", f"{frame_mb:.1f} MiB")])
@@ -279,32 +434,38 @@ if explore.open:
             ax.barh(vals.index.astype(str),vals.values,color=PURPLE)
         show_figure(fig, "feature_distribution")
 
-stored = st.session_state.get("result")
-if not stored or stored[0] != key:
-    for tab in [evaluate, diagnostics, explain, predict]:
-      if tab.open:
-        with tab:
-            st.info("Configure and train models in the sidebar to access this section.")
     st.stop()
 
+stored = st.session_state.get("result")
+if not stored or stored[0][:7] != nn_context:
+    st.header(page)
+    st.info("Train traditional models first to access this workspace. Neural networks train independently.")
+    st.button("Go to Train Models", type="primary", on_click=navigate, args=("Train Models",))
+    st.stop()
+
+key = stored[0]
 metrics, models, X, y, enc, detail = stored[1]
 primary = detail["primary"]
 model_key = "model_" + sha256(repr(key).encode()).hexdigest()[:20]
-# Shared selection is always present, so lazy tabs never depend on hidden widgets.
-with st.sidebar:
-    name=st.selectbox("Inspect model / prediction model",metrics["Model"].tolist(),key="model_selected")
+model_names = metrics["Model"].tolist()
+chosen = st.session_state.get("chosen_model", model_names[0])
+if chosen not in model_names:
+    chosen = model_names[0]
+name = st.selectbox("Inspect model / prediction model", model_names,
+                    index=model_names.index(chosen), key="model_selected")
+st.session_state.chosen_model = name
 model=models[name]
 p=detail["holdout_predictions"][name]
 row=metrics.loc[metrics["Model"]==name].iloc[0]
 # Bound diagnostics and prediction state to one active model.
 context=(key,name)
 if st.session_state.get("model_context")!=context:
-    for k in ("diag_requested","diag_cache","importance","manual_result","batch_result"):
+    for k in ("diag_requested","diag_cache","importance","manual_result","batch_result","diag_label","prediction_method_choice","diag_class_widget","prediction_method_widget"):
         st.session_state.pop(k,None)
     st.session_state.model_context=context
 
-if evaluate.open:
-    with evaluate:
+if page == "Evaluate":
+    with st.container():
         st.header("Evaluate predictive performance")
         st.caption("Compare algorithms on identical data splits. CV measures generalization within the training data; "
                    "holdout scores are estimates on a separate partition.")
@@ -318,8 +479,8 @@ if evaluate.open:
                            on_click="ignore")
         if detail["errors"]:
             with st.expander("Training/CV notes"):
-                for name, message in detail["errors"].items():
-                    st.write(f"{name}: {message}")
+                for failed_name, message in detail["errors"].items():
+                    st.write(f"{failed_name}: {message}")
         st.caption("Sorted by CV score (higher is better); if CV is unavailable, by holdout score. "
                    "Fix model selection and tuning using training/CV; repeated holdout inspection makes it exploratory.")
         fig, ax = figure(f"Generalization comparison — {primary}", "Model", primary, (9, 4.6))
@@ -334,7 +495,7 @@ if evaluate.open:
         show_figure(fig, "generalization_comparison")
 
         st.subheader("Inspect model")
-        st.caption(f"Selected model: {name}. Change it in the sidebar.")
+        st.caption(f"Selected model: {name}. Change it using the model selector above.")
         metric_grid([(f"Training {primary}", fmt(row["Training score"])),
                      (f"CV {primary}", fmt(row["CV mean"])),
                      (f"Holdout {primary}", fmt(row[primary])),
@@ -389,12 +550,17 @@ if evaluate.open:
             show_figure(fig, "actual_vs_predicted")
             st.caption(f"Visual shows {len(ix):,} of {len(y):,} holdout observations; metrics use the full holdout.")
 
-if diagnostics.open:
-    with diagnostics:
+if page == "Diagnostics":
+    with st.container():
         st.header("Statistical diagnostics")
         st.caption(f"Selected model: {name}. Explore error patterns, probability reliability and applicable statistical assumptions.")
         # The class selector is outside the expensive section, so changing it never auto-runs diagnostics.
-        label=st.selectbox("Class of interest (one vs. rest)",enc.classes_.tolist(),index=len(enc.classes_)-1) if enc is not None else None
+        label=None
+        if enc is not None:
+            classes=enc.classes_.tolist()
+            preferred=st.session_state.get("diag_label",classes[-1])
+            label=st.selectbox("Class of interest (one vs. rest)",classes,index=classes.index(preferred) if preferred in classes else len(classes)-1,key="diag_class_widget")
+            st.session_state.diag_label=label
         diag_key=(context,label)
         if st.button("Calculate statistical diagnostics",type="primary"):
             st.session_state.diag_requested=diag_key
@@ -467,7 +633,7 @@ if diagnostics.open:
                     st.warning(str(exc))
             else:
                 st.info("Coefficient p-values, VIF, Cook's distance and the Breusch–Pagan test in ModelLab are restricted "
-                        "to the OLS training design. Select Ordinary Least Squares in the sidebar for those results.")
+                        "to the OLS training design. Select Ordinary Least Squares in the model selector above for those results.")
         else:
             st.subheader("Probability reliability and discrimination (holdout)")
             index = list(enc.classes_).index(label)
@@ -528,8 +694,8 @@ if diagnostics.open:
                 st.caption("Regularized coefficients on the transformed feature scale. "
                            "Not unpenalized inference: classical p-values and intervals are not supplied.")
 
-if explain.open:
-    with explain:
+if page == "Explain":
+    with st.container():
         st.header("Explain model behavior")
         st.caption(f"Selected model: {name}. Permutation importance shuffles original inputs and then reapplies all engineered transformations that depend on them.")
         importance_key = (key,name)
@@ -576,8 +742,8 @@ def predict_rows(rows):
             out[f"probability_{label}"]=probabilities[:,i]
     return out
 
-if predict.open:
-    with predict:
+if page == "Predict":
+    with st.container():
         st.header("Generate predictions")
         st.caption(f"Selected model: {name}")
         st.info("Supply original input fields only. The fitted recipe automatically rebuilds engineered features, and the output includes their recomputed values.")
@@ -586,7 +752,9 @@ if predict.open:
         if len(fitted_recipe):
             with st.expander("Fitted feature transformations"):
                 table(fitted_recipe,hide_index=True)
-        method=st.radio("Prediction method",["Manual input","Batch CSV"],horizontal=True)
+        methods=["Manual input","Batch CSV"]
+        method=st.radio("Prediction method",methods,index=methods.index(st.session_state.get("prediction_method_choice","Manual input")),horizontal=True,key="prediction_method_widget")
+        st.session_state.prediction_method_choice=method
         if method=="Manual input":
             form_key=f"manual_{model_key}"
             with st.form(form_key):
@@ -639,7 +807,7 @@ if predict.open:
                 except Exception as exc:
                     st.error(str(exc) if isinstance(exc,ValueError) else f"Prediction failed: {type(exc).__name__}")
             batch=st.session_state.get("batch_result")
-            if new is not None and batch and batch[0]==context:
+            if batch and batch[0]==context:
                 st.success(f"Generated {batch[3]:,} predictions.")
                 st.caption("Preview of the first 100 rows; the CSV contains every prediction.")
                 table(batch[1],hide_index=True)

@@ -34,7 +34,7 @@ def clear_recipe():
 def render_studio(df,target,task,test,seed,source_id,table,safe_csv):
     st.header("Feature Engineering Studio")
     st.caption("Create model-ready features from original dataset columns. Recipes are fitted on training data and automatically replayed for prediction.")
-    st.info("Create features here, then select them in the sidebar. For high-cardinality fields such as Cabin or Name, deselect the original field if you only want the engineered version. No models train here.")
+    st.info("Create features here, then manage your selected inputs in Dataset configuration above. New features are selected automatically when space is available. For high-cardinality fields such as Cabin or Name, deselect the original field if you only want the engineered version. No models train here.")
     all_rules=list(st.session_state.get("feature_rules",()))
     st.subheader("Create a feature")
     op=st.selectbox("Transformation",list(OPERATIONS),key="fe_operation")

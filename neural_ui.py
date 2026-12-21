@@ -55,7 +55,7 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
               figure,show_figure,table,metric_grid,safe_csv,*,feature_rules=()):
     st.header("Neural Network Studio")
     st.caption("Build a small feedforward network for your selected classification or regression problem. No neural network trains automatically.")
-    st.info("Uses your sidebar dataset, target, features, holdout and random seed. "
+    st.info("Uses the applied dataset configuration above. "
             "Neural training has its own row and epoch limits; traditional models do not need to be trained first.")
     with st.expander("What does a neural network do?"):
         st.write("A network learns weighted combinations of the input features in successive hidden layers. "
@@ -63,23 +63,25 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
                  "The learning rate controls update size; validation loss helps detect deteriorating generalization. "
                  "Neural networks are not always better than simpler models, especially for tabular data.")
     st.subheader("Design your network")
+    draft=st.session_state.get("nn_config_draft", NetworkConfig())
     a,b,c=st.columns(3)
     with a:
-        n=st.slider("Hidden layers",1,3,2,key="nn_layer_count",help="More layers can learn more complex patterns but add computation.")
-        layers=tuple(st.slider(f"Neurons — layer {i+1}",4,64,32 if i==0 else 16,4,key=f"nn_width_{i}") for i in range(n))
-        activation=st.selectbox("Activation",["relu","tanh","logistic"],format_func=lambda x:{"relu":"ReLU","tanh":"Tanh","logistic":"Sigmoid"}[x],key="nn_activation")
+        n=st.slider("Hidden layers",1,3,len(draft.layers),key="nn_layer_count",help="More layers can learn more complex patterns but add computation.")
+        layers=tuple(st.slider(f"Neurons — layer {i+1}",4,64,draft.layers[i] if i<len(draft.layers) else 16,4,key=f"nn_width_{i}") for i in range(n))
+        activation=st.selectbox("Activation",["relu","tanh","logistic"],format_func=lambda x:{"relu":"ReLU","tanh":"Tanh","logistic":"Sigmoid"}[x],index=["relu","tanh","logistic"].index(draft.activation),key="nn_activation")
     with b:
-        row_cap=st.selectbox("Maximum training rows",ROW_CAPS,index=1,format_func=lambda x:f"{x:,}",key="nn_rows",
+        row_cap=st.selectbox("Maximum training rows",ROW_CAPS,index=list(ROW_CAPS).index(draft.row_cap),format_func=lambda x:f"{x:,}",key="nn_rows",
                              help="Only the neural training sample is capped, after holdout and validation splitting.")
-        epochs=st.slider("Maximum epochs",1,MAX_EPOCHS,30,key="nn_epochs")
-        batch_size=st.selectbox("Batch size",[64,128,256,512],index=2,key="nn_batch_size")
+        epochs=st.slider("Maximum epochs",1,MAX_EPOCHS,draft.epochs,key="nn_epochs")
+        batch_size=st.selectbox("Batch size",[64,128,256,512],index=[64,128,256,512].index(draft.batch_size),key="nn_batch_size")
     with c:
-        learning_rate=st.selectbox("Learning rate",[.0001,.0005,.001,.005,.01],index=2,key="nn_lr")
-        alpha=st.selectbox("L2 regularization",[0.,.0001,.001,.01,.1],index=1,key="nn_alpha")
-        early=st.checkbox("Early stopping",value=True,key="nn_early",help="Stop after five epochs without meaningful validation improvement; restore the lowest validation-loss checkpoint.")
+        learning_rate=st.selectbox("Learning rate",[.0001,.0005,.001,.005,.01],index=[.0001,.0005,.001,.005,.01].index(draft.learning_rate),key="nn_lr")
+        alpha=st.selectbox("L2 regularization",[0.,.0001,.001,.01,.1],index=[0.,.0001,.001,.01,.1].index(draft.alpha),key="nn_alpha")
+        early=st.checkbox("Early stopping",value=draft.early_stopping,key="nn_early",help="Stop after five epochs without meaningful validation improvement; restore the lowest validation-loss checkpoint.")
         st.caption("Optimizer: Adam · CPU only")
     config=NetworkConfig(layers=layers,activation=activation,learning_rate=learning_rate,epochs=epochs,
                          batch_size=batch_size,row_cap=row_cap,alpha=alpha,early_stopping=early)
+    st.session_state.nn_config_draft=config
     st.caption(f"Resource safeguards: up to {MAX_ENCODED} encoded inputs, {MAX_PARAMS:,} parameters, "
                f"{VAL_CAP:,} validation rows, one native compute thread, a row × parameter × epoch work budget, "
                f"and a {MAX_SECONDS}-second soft training budget checked between epochs. Holdout scoring adds time.")
@@ -163,7 +165,7 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
         table(comp.round(4),hide_index=True)
         st.caption("Same holdout split, but training sample sizes and validation strategies can differ. Comparing repeatedly makes holdout results exploratory; reserve an independent final test set.")
     else:
-        st.caption("Train traditional models using the same sidebar dataset, features, seed and holdout to show a side-by-side comparison.")
+        st.caption("Train traditional models in Train Models using the same dataset, features, seed and holdout to show a side-by-side comparison.")
     st.subheader("Generate neural network predictions")
     st.info("Provide original input fields; fitted feature transformations are automatically applied before prediction.")
     st.caption("Required original fields: "+", ".join(r.features))
@@ -171,7 +173,9 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
     if len(fitted_recipe):
         with st.expander("Fitted neural feature transformations"):
             table(fitted_recipe,hide_index=True)
-    method=st.radio("Neural prediction method",["Manual input","Batch CSV"],horizontal=True,key="nn_predict_method")
+    methods=["Manual input","Batch CSV"]
+    method=st.radio("Neural prediction method",methods,index=methods.index(st.session_state.get("nn_method_choice","Manual input")),horizontal=True,key="nn_predict_method")
+    st.session_state.nn_method_choice=method
     if method=="Manual input":
         with st.form("nn_manual_form"):
             values=manual_raw_values(df,r.features,"nn_raw_input")
@@ -209,7 +213,7 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
             except Exception as exc:
                 st.error(str(exc) if isinstance(exc,ValueError) else f"Prediction failed: {type(exc).__name__}")
         batch=st.session_state.get("nn_batch")
-        if new is not None and batch is not None:
+        if batch is not None:
             st.success(f"Generated {batch[2]:,} predictions.")
             table(batch[0],hide_index=True)
             st.download_button("Export neural batch predictions",batch[1],"nn_predictions.csv",key="nn_batch_export",on_click="ignore")
