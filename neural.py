@@ -13,6 +13,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import LabelEncoder, OneHotEncoder, StandardScaler
 from threadpoolctl import threadpool_limits
 from performance import MAX_FEATURES, MAX_CATEGORIES, BATCH_ROWS, sample_positions, plot_positions
+from feature_engineering import FeatureEngineer, validate_selection, feature_kinds, is_numeric
 
 ROW_CAPS = (2000, 5000, 10000, 20000)
 MAX_EPOCHS = 50
@@ -104,6 +105,8 @@ class NetworkResult:
     prep: object
     model: object
     target_scaler: object
+    feature_engineer: object
+    model_features: tuple
     history: pd.DataFrame
     metrics: dict
     holdout_actual: np.ndarray
@@ -126,7 +129,7 @@ class NetworkResult:
         result=[]
         with threadpool_limits(limits=1):
             for start in range(0,len(rows),BATCH_ROWS):
-                x=self.prep.transform(normalize(rows.iloc[start:start+BATCH_ROWS],list(self.features),self.numeric)).astype(np.float32)
+                x=self.prep.transform(self.feature_engineer.transform(rows.iloc[start:start+BATCH_ROWS])).astype(np.float32)
                 if probability:
                     p=self.model.predict_proba(x)
                 else:
@@ -141,20 +144,21 @@ class NetworkResult:
                 result.append(p)
         return np.concatenate(result)
 
-def train_network(df,target,features,task,test=.20,seed=52,config=NetworkConfig(),progress=None):
+def train_network(df,target,features,task,test=.20,seed=52,config=NetworkConfig(),progress=None,*,feature_rules=()):
     start=perf_counter()
     validate_config(config)
     features=list(features)
+    raw_features=validate_selection(df,target,features,feature_rules)
     positions,y,enc,tr,v,h=_split(df,target,features,task,test,seed)
     classification=enc is not None
     tr=tr[sample_positions(y[tr],config.row_cap,seed,classification)]
     v=v[sample_positions(y[v],VAL_CAP,seed,classification)]
-    numeric=tuple(c for c in features if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c]))
-    cat=[c for c in features if c not in numeric]
-    xt=normalize(df.iloc[positions[tr]],features,numeric)
-    xv=normalize(df.iloc[positions[v]],features,numeric)
-    if xt.isna().all().any():
-        raise ValueError("Remove features with no observed training values or increase the training sample.")
+    raw_numeric=tuple(c for c in raw_features if is_numeric(df[c]))
+    numeric,cat=feature_kinds(df,features,feature_rules)
+    fe=FeatureEngineer(tuple(features),tuple(feature_rules),raw_numeric)
+    with threadpool_limits(limits=1):
+        xt=fe.fit_transform(df.iloc[positions[tr]][raw_features])
+        xv=fe.transform(df.iloc[positions[v]][raw_features])
     counts=[xt[c].nunique() for c in cat]
     if any(n>MAX_CATEGORIES for n in counts) or len(numeric)+sum(counts)>MAX_ENCODED:
         raise ValueError(f"Network input exceeds {MAX_ENCODED} encoded features or categorical limits. Remove high-cardinality features.")
@@ -232,7 +236,7 @@ def train_network(df,target,features,task,test=.20,seed=52,config=NetworkConfig(
         # Full, never sampled holdout; transformations are bounded by batch size.
         for offset in range(0,len(h),BATCH_ROWS):
             ix=h[offset:offset+BATCH_ROWS]
-            x=prep.transform(normalize(df.iloc[positions[ix]],features,numeric)).astype(np.float32)
+            x=prep.transform(fe.transform(df.iloc[positions[ix]][raw_features])).astype(np.float32)
             p=model.predict(x)
             if classification:
                 probs.append(model.predict_proba(x))
@@ -251,6 +255,6 @@ def train_network(df,target,features,task,test=.20,seed=52,config=NetworkConfig(
             if not np.isfinite(p).all(): raise ValueError("Non-finite holdout predictions.")
             metrics={"MAE":mean_absolute_error(actual,p),"RMSE":mean_squared_error(actual,p)**.5,
                      "R²":r2_score(actual,p),"Mean error (actual − predicted)":float(np.mean(actual-p))}
-    return NetworkResult(config,task,tuple(features),numeric,enc,prep,model,scaler,
+    return NetworkResult(config,task,tuple(raw_features),raw_numeric,enc,prep,model,scaler,fe,tuple(features),
                  pd.DataFrame(records,columns=["Epoch","Training loss","Validation loss"]),metrics,
                  actual,p,positions[h],len(tr),len(v),len(sample),n_inputs,params,best_epoch,stop,perf_counter()-start)

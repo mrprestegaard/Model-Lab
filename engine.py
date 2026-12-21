@@ -24,6 +24,7 @@ from sklearn.preprocessing import LabelEncoder, OneHotEncoder, OrdinalEncoder, S
 from sklearn.tree import DecisionTreeClassifier
 from threadpoolctl import threadpool_limits
 from performance import sample_positions, predict_in_batches, MAX_FEATURES, MAX_CATEGORIES
+from feature_engineering import FeatureEngineer, validate_selection, feature_kinds, is_numeric
 
 
 def demo(task):
@@ -83,17 +84,15 @@ def scores(model, X, y, task, n_classes=None, *, p=None):
 
 
 def train(df, target, features, task, test_size=.25, seed=42, folds=3, *,
-          return_details=False, selected_models=None, max_train_rows=None):
+          return_details=False, selected_models=None, max_train_rows=None, feature_rules=()):
     """Split before sampling, fit selected models, and evaluate a common untouched holdout.
 
     Every fitted model and CV fold learns its own preprocessing from training rows.
     The optional cap applies ONLY to training rows, not the common holdout.
     """
-    if target in features or not features or len(set(features)) != len(features):
-        raise ValueError("Select distinct input features and exclude the target.")
-    if len(features) > MAX_FEATURES:
-        raise ValueError(f"Select at most {MAX_FEATURES} features.")
-    data = df.loc[df[target].notna(),features+[target]]
+    features=list(features)
+    raw_features=validate_selection(df,target,features,feature_rules)
+    data = df.loc[df[target].notna(),raw_features+[target]]
     if len(data) < 12:
         raise ValueError("At least 12 labeled rows are needed.")
     y = data[target]
@@ -117,18 +116,15 @@ def train(df, target, features, task, test_size=.25, seed=42, folds=3, *,
         raise ValueError("Each class must occur in both partitions; adjust the split or add data.")
     pos=sample_positions(y[train_idx],max_train_rows,seed,encoder is not None)
     train_idx=train_idx[pos]
-    X_train=clean_inputs(data.iloc[train_idx],features)
-    X_test=clean_inputs(data.iloc[test_idx],features)
+    X_train=clean_inputs(data.iloc[train_idx],raw_features)
+    X_test=clean_inputs(data.iloc[test_idx],raw_features)
     y_train,y_test=y[train_idx],y[test_idx]
     del data
-    if X_train.isna().all().any():
-        raise ValueError("Remove features with no observed training values or use a larger sample.")
     if encoder is None and (np.unique(y_train).size<2 or np.unique(y_test).size<2):
         raise ValueError("Regression needs variation in both partitions.")
-    numeric=X_train.select_dtypes(include="number").columns.tolist()
-    categorical=[c for c in features if c not in numeric]
-    if any(X_train[c].nunique()>MAX_CATEGORIES for c in categorical):
-        raise ValueError(f"Remove categorical features with more than {MAX_CATEGORIES} observed training values.")
+    numeric,categorical=feature_kinds(df,features,feature_rules)
+    raw_numeric=tuple(c for c in raw_features if is_numeric(df[c]))
+    feature_step=FeatureEngineer(tuple(features),tuple(feature_rules),raw_numeric)
     available=make_models(task,seed)
     chosen=list(available) if selected_models is None else list(dict.fromkeys(selected_models))
     if not chosen or any(n not in available for n in chosen):
@@ -167,7 +163,7 @@ def train(df, target, features, task, test_size=.25, seed=42, folds=3, *,
             if name=="Histogram Gradient Boosting":
                 estimator.set_params(categorical_features=[False]*len(numeric)+[True]*len(categorical))
                 transformer=hist_prep
-            model=Pipeline([("prep",clone(transformer)),("model",estimator)])
+            model=Pipeline([("features",clone(feature_step)),("prep",clone(transformer)),("model",estimator)])
             try:
                 start=perf_counter()
                 model.fit(X_train,y_train)
@@ -178,7 +174,7 @@ def train(df, target, features, task, test_size=.25, seed=42, folds=3, *,
                 test_metrics=scores(model,X_test,y_test,task,n_classes,p=test_p)
                 del train_p
             except Exception as exc:
-                errors[name]=f"Training/evaluation failed: {type(exc).__name__}"
+                errors[name]=str(exc) if isinstance(exc,ValueError) else f"Training/evaluation failed: {type(exc).__name__}"
                 continue
             vals=np.array([])
             if cv is not None:
@@ -198,11 +194,11 @@ def train(df, target, features, task, test_size=.25, seed=42, folds=3, *,
             fitted[name]=model
             holdout_predictions[name]=test_p
     if not fitted:
-        raise ValueError("No selected models could be trained. Check the dataset and feature types.")
+        raise ValueError("No selected models could be trained. "+next(iter(errors.values()),"Check the dataset and feature types."))
     metrics=pd.DataFrame(rows).sort_values(["CV mean",primary],ascending=False,na_position="last").reset_index(drop=True)
     result=(metrics,fitted,X_test,y_test,encoder)
     details={"X_train":X_train,"y_train":y_train,"fold_scores":fold_scores,
              "folds":actual_folds if cv is not None else 0,"primary":primary,"errors":errors,
              "available_train_rows":available_train,"training_rows":len(X_train),"holdout_rows":len(X_test),
-             "holdout_predictions":holdout_predictions}
+             "holdout_predictions":holdout_predictions,"raw_features":tuple(raw_features),"model_features":tuple(features)}
     return (*result,details) if return_details else result

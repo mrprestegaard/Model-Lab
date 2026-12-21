@@ -1,4 +1,4 @@
-"""ModelLab v1.5 — Streamlit interface."""
+"""ModelLab v1.6 — Streamlit interface."""
 from io import BytesIO
 from hashlib import sha256
 import matplotlib
@@ -19,6 +19,8 @@ from performance import (MAX_ROWS, MAX_UPLOAD_MB, MAX_FEATURES, MAX_CATEGORIES,
 from threadpoolctl import threadpool_limits
 from diagnostics import residual_summary, class_probability_summary, ols_inference
 from neural_ui import render_nn, clear_nn
+from feature_engineering import required_inputs, is_numeric
+from feature_ui import render_studio, clear_recipe, manual_raw_values
 
 st.set_page_config(page_title="ModelLab", page_icon="🧪", layout="wide")
 PURPLE, LAVENDER, PLUM, SOFT = "#7854AD", "#E6DCF6", "#30243F", "#A98AD8"
@@ -108,7 +110,7 @@ def safe_csv(data, header=True):
 
 
 st.title("ModelLab | Machine Learning Studio")
-st.caption("Explore data, compare models, assess statistical assumptions, and generate predictions.")
+st.caption("Explore data, engineer features, compare models, assess statistical assumptions, and generate predictions.")
 st.info("Public demonstration: upload only synthetic, public, or non-sensitive data. "
         "Uploaded data is processed in this app's hosting environment.")
 def clear_results():
@@ -122,6 +124,7 @@ def clear_dataset():
     st.session_state.pop("distribution_cache",None)
     clear_results()
     clear_nn()
+    clear_recipe()
 
 
 def session_compute(key, fn):
@@ -169,9 +172,28 @@ except Exception as exc:
 with st.sidebar:
     st.caption(f"{len(df):,} rows · {len(df.columns)} columns · {frame_mb:.1f} MiB (parsed DataFrame)")
     target=st.selectbox("Target",df.columns,index=len(df.columns)-1,key=f"target_{source_id}")
-    options=[c for c in df if c!=target]
-    features=st.multiselect("Features (exclude IDs and leakage)",options,default=options,
-                            key=f"features_{source_id}_{target}")
+    recipe=tuple(r for r in st.session_state.get("feature_rules",()) if target not in r.sources)
+    options=[c for c in df if c!=target]+[r.name for r in recipe]
+    feature_key=f"features_{source_id}_{target}"
+    default_features=[c for c in df if c!=target and (is_numeric(df[c]) or profile.loc[c,"Unique"]<=MAX_CATEGORIES)]
+    default_features+= [r.name for r in recipe]
+    prior=st.session_state.get(feature_key)
+    pending=st.session_state.pop("pending_feature",None)
+    if prior is not None:
+        updated=[c for c in prior if c in options]
+        if pending in options and pending not in updated:
+            updated.append(pending)
+        if updated!=prior:
+            st.session_state[feature_key]=updated
+    feature_defaults={"default":default_features} if feature_key not in st.session_state else {}
+    features=st.multiselect("Features (exclude IDs and leakage)",options,key=feature_key,**feature_defaults)
+    raw_features=required_inputs(features,recipe)
+    if recipe:
+        st.caption(f"{len(recipe)} feature rules available · {len(raw_features)} original input fields required.")
+    if any(not is_numeric(df[c]) and profile.loc[c,"Unique"]>MAX_CATEGORIES for c in df if c!=target):
+        st.caption("High-cardinality categorical fields are excluded by default; you may use them as sources for engineered features.")
+    if any(c in df and not is_numeric(df[c]) and profile.loc[c,"Unique"]>MAX_CATEGORIES for c in features):
+        st.warning("High-cardinality categorical feature selected. Create a grouped or extracted feature, then deselect the original field.")
     available=list(make_models(task,int(seed)))
     defaults=(["Dummy (prior)","Logistic Regression","Histogram Gradient Boosting"]
               if task=="Classification" else ["Dummy (mean)","Ridge Regression","Histogram Gradient Boosting"])
@@ -187,8 +209,8 @@ with st.sidebar:
         clear_results()
         clear_nn()
 
-key=(source_id,task,target,tuple(features),test,int(seed),folds,mode,tuple(selected))
-nn_context=key[:6]
+key=(source_id,task,target,tuple(features),test,int(seed),recipe,folds,mode,tuple(selected))
+nn_context=key[:7]
 nn_saved=st.session_state.get("nn_result")
 if nn_saved and nn_saved[0]!=nn_context:
     clear_nn()
@@ -198,15 +220,13 @@ if stored and stored[0]!=key:
 if run:
     clear_results()
     try:
-        if any(profile.loc[c,"Unique"]>MAX_CATEGORIES for c in features if not pd.api.types.is_numeric_dtype(df[c])):
-            raise ValueError(f"Remove categorical features with more than {MAX_CATEGORIES} distinct values.")
         if task=="Classification" and profile.loc[target,"Unique"]>20:
             raise ValueError("Classification is limited to 20 target classes.")
         if len(features)>MAX_FEATURES:
             raise ValueError(f"Select at most {MAX_FEATURES} input features.")
         with st.spinner("Training selected models and calculating validation scores…"):
             result=train(df,target,features,task,test,int(seed),folds,return_details=True,
-                         selected_models=selected,max_train_rows=cap)
+                         selected_models=selected,max_train_rows=cap,feature_rules=recipe)
             # Only OLS inference needs the raw training matrix after fitting.
             if "Ordinary Least Squares" not in result[1]:
                 result[5].pop("X_train",None)
@@ -215,14 +235,18 @@ if run:
     except Exception as exc:
         st.error(str(exc) if isinstance(exc,ValueError) else f"Training failed: {type(exc).__name__}")
 
-explore,evaluate,diagnostics,explain,predict,neural=st.tabs(
-    ["Explore","Evaluate","Diagnostics","Explain","Predict","Neural Networks"],on_change="rerun",key="active_tab"
+explore,engineering,evaluate,diagnostics,explain,predict,neural=st.tabs(
+    ["Explore","Feature Engineering","Evaluate","Diagnostics","Explain","Predict","Neural Networks"],on_change="rerun",key="active_tab"
 )
+
+if engineering.open:
+    with engineering:
+        render_studio(df,target,task,test,int(seed),source_id,table,safe_csv)
 
 if neural.open:
     with neural:
         render_nn(df,target,features,task,test,int(seed),nn_context,st.session_state.get("result"),
-                  figure,show_figure,table,metric_grid,safe_csv)
+                  figure,show_figure,table,metric_grid,safe_csv,feature_rules=recipe)
 
 if explore.open:
     with explore:
@@ -507,7 +531,7 @@ if diagnostics.open:
 if explain.open:
     with explain:
         st.header("Explain model behavior")
-        st.caption(f"Selected model: {name}. Permutation importance measures how the holdout score changes when a feature is shuffled.")
+        st.caption(f"Selected model: {name}. Permutation importance shuffles original inputs and then reapplies all engineered transformations that depend on them.")
         importance_key = (key,name)
         if st.button("Calculate importance"):
             with st.spinner("Permuting holdout features…"):
@@ -521,9 +545,9 @@ if explain.open:
                     st.error(f"Importance unavailable: {type(exc).__name__}")
         saved=st.session_state.get("importance")
         if saved and saved[0]==importance_key:
-            imp_table=pd.DataFrame({"Feature":features,"Mean importance":saved[1],"SD":saved[2]}).sort_values("Mean importance")
+            imp_table=pd.DataFrame({"Feature":list(X.columns),"Mean importance":saved[1],"SD":saved[2]}).sort_values("Mean importance")
             fig,ax=figure("Permutation importance", "Decrease in holdout score", "Feature",
-                          (8,max(4,min(14,len(features)*.32))))
+                          (8,max(4,min(14,len(X.columns)*.32))))
             ax.barh(imp_table.Feature,imp_table["Mean importance"],xerr=imp_table.SD,color=PURPLE,alpha=.85)
             ax.axvline(0,color=PLUM,linewidth=.8)
             show_figure(fig,"permutation_importance")
@@ -532,14 +556,16 @@ if explain.open:
         st.caption("Importance is predictive, not causal. Correlated features can mask each other's importance; error bars are SD across permutations.")
 
 def predict_rows(rows):
-    # Preserve numeric/categorical type from uploaded training data.
-    inputs=clean_inputs(rows,features)
-    for feature in features:
-        if pd.api.types.is_numeric_dtype(df[feature]):
-            inputs[feature]=pd.to_numeric(inputs[feature],errors="raise").replace([np.inf,-np.inf],np.nan)
-        else:
-            inputs[feature]=inputs[feature].map(lambda value: str(value) if pd.notna(value) else np.nan) if pd.api.types.is_object_dtype(df[feature]) else inputs[feature]
+    # Fitted feature engineering receives original fields, not manually engineered data.
+    inputs=rows[list(raw_features)]
+    reserved=["prediction"]+([f"probability_{c}" for c in enc.classes_] if enc is not None else [])
+    if any(c in rows for c in reserved):
+        raise ValueError("Remove pre-existing prediction/probability output columns before scoring.")
     out=rows.copy()
+    fe=model.named_steps["features"]
+    engineered=fe.transform(inputs)
+    for rule in fe.active_rules_:
+        out[rule.name]=engineered[rule.name]
     with threadpool_limits(limits=1):
         values=predict_in_batches(model,inputs)
     out["prediction"]=enc.inverse_transform(values) if enc is not None else values
@@ -554,33 +580,24 @@ if predict.open:
     with predict:
         st.header("Generate predictions")
         st.caption(f"Selected model: {name}")
+        st.info("Supply original input fields only. The fitted recipe automatically rebuilds engineered features, and the output includes their recomputed values.")
+        st.caption("Required original fields: "+", ".join(raw_features))
+        fitted_recipe=model.named_steps["features"].describe()
+        if len(fitted_recipe):
+            with st.expander("Fitted feature transformations"):
+                table(fitted_recipe,hide_index=True)
         method=st.radio("Prediction method",["Manual input","Batch CSV"],horizontal=True)
         if method=="Manual input":
             form_key=f"manual_{model_key}"
             with st.form(form_key):
-                values={}
-                columns=st.columns(2)
-                for i,feature in enumerate(features):
-                    series=df[feature]
-                    with columns[i%2]:
-                        if pd.api.types.is_numeric_dtype(series):
-                            observed=series.replace([np.inf,-np.inf],np.nan).dropna()
-                            default=float(observed.median()) if not observed.empty else 0.0
-                            help_text=(f"Observed range: {observed.min():g} to {observed.max():g}" if len(observed) else "No observed values.")
-                            if pd.api.types.is_integer_dtype(series):
-                                values[feature]=st.number_input(feature,value=int(round(default)),step=1,help=help_text,key=f"{form_key}_{i}")
-                            else:
-                                values[feature]=st.number_input(feature,value=default,format="%.6f",help=help_text,key=f"{form_key}_{i}")
-                        else:
-                            options=series.dropna().unique().tolist()
-                            values[feature]=st.selectbox(feature,options,key=f"{form_key}_{i}") if options else np.nan
+                values=manual_raw_values(df,raw_features,form_key)
                 submitted=st.form_submit_button("Generate prediction",type="primary")
             if submitted:
                 try:
-                    st.session_state.manual_result=((key,name),predict_rows(pd.DataFrame([values],columns=features)))
+                    st.session_state.manual_result=((key,name),predict_rows(pd.DataFrame([values],columns=raw_features)))
                 except Exception as exc:
                     st.session_state.pop("manual_result",None)
-                    st.error(f"Prediction failed: {type(exc).__name__}")
+                    st.error(str(exc) if isinstance(exc,ValueError) else f"Prediction failed: {type(exc).__name__}")
             previous=st.session_state.get("manual_result")
             if previous and previous[0]==(key,name):
                 out=previous[1]
@@ -595,7 +612,7 @@ if predict.open:
                 table(out,hide_index=True)
                 st.download_button("Export prediction",safe_csv(out),"manual_prediction.csv",on_click="ignore")
         else:
-            st.download_button("Download input template",safe_csv(df[features].head(5)),"template.csv",on_click="ignore")
+            st.download_button("Download input template",safe_csv(df[list(raw_features)].head(5)),"template.csv",on_click="ignore")
             def reset_batch():
                 st.session_state.pop("batch_result",None)
             new=st.file_uploader("Prediction CSV",type="csv",key="prediction",on_change=reset_batch)
@@ -603,9 +620,9 @@ if predict.open:
                 reset_batch()
                 try:
                     rows=read_csv_bounded(new,max_rows=MAX_PREDICTION_ROWS,min_columns=1)
-                    missing=[f for f in features if f not in rows]
+                    missing=[f for f in raw_features if f not in rows]
                     if missing:
-                        raise ValueError("Missing required features: "+", ".join(missing))
+                        raise ValueError("Missing required original fields: "+", ".join(missing))
                     # Process bounded chunks and hold only a small preview + downloadable CSV.
                     buf=BytesIO()
                     preview=None

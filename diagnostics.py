@@ -45,7 +45,7 @@ def ols_inference(model, X, y):
     n, d = len(X), len(prep.get_feature_names_out())
     if d > 150 or n * (d + 1) > 3_000_000:
         raise ValueError("OLS inference limited to 150 encoded features and 3 million design cells.")
-    transformed = prep.transform(X)
+    transformed = prep.transform(model.named_steps["features"].transform(X) if "features" in model.named_steps else X)
     if hasattr(transformed, "toarray"):
         transformed = transformed.toarray()
     design = np.column_stack([np.ones(n), np.asarray(transformed, float)])

@@ -7,6 +7,7 @@ from sklearn.metrics import confusion_matrix
 from neural import (NetworkConfig, ROW_CAPS, MAX_EPOCHS, MAX_ENCODED, MAX_PARAMS,
                     MAX_WORK, MAX_SECONDS, VAL_CAP, train_network)
 from performance import read_csv_bounded, plot_positions, BATCH_ROWS
+from feature_ui import manual_raw_values
 
 PURPLE, SOFT, PLUM = "#7854AD", "#A98AD8", "#30243F"
 NN_PREDICTION_ROWS = 20000
@@ -20,6 +21,9 @@ def output_rows(result,rows):
     names=["prediction"]+[f"probability_{c}" for c in result.encoder.classes_] if result.encoder is not None else ["prediction"]
     if any(n in out for n in names):
         raise ValueError("Remove pre-existing prediction/probability output columns before scoring.")
+    engineered=result.feature_engineer.transform(rows)
+    for rule in result.feature_engineer.active_rules_:
+        out[rule.name]=engineered[rule.name]
     out["prediction"]=result.predict(rows)
     if result.encoder is not None:
         p=result.predict(rows,probability=True)
@@ -48,7 +52,7 @@ def architecture(result,figure,show_figure):
     st.caption("Representative nodes only; the labels show the actual layer sizes. Input width includes categorical encoding.")
 
 def render_nn(df,target,features,task,test,seed,context,traditional,
-              figure,show_figure,table,metric_grid,safe_csv):
+              figure,show_figure,table,metric_grid,safe_csv,*,feature_rules=()):
     st.header("Neural Network Studio")
     st.caption("Build a small feedforward network for your selected classification or regression problem. No neural network trains automatically.")
     st.info("Uses your sidebar dataset, target, features, holdout and random seed. "
@@ -93,7 +97,7 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
             with st.spinner("Training neural network…"):
                 def update(epoch,total,tl,vl):
                     bar.progress(epoch/total,text=f"Epoch {epoch}/{total} · training loss {tl:.4f} · validation loss {vl:.4f}")
-                result=train_network(df,target,features,task,test,seed,config,progress=update)
+                result=train_network(df,target,features,task,test,seed,config,progress=update,feature_rules=feature_rules)
                 st.session_state.nn_result=(context,result)
             bar.progress(1.0,text="Neural network training and holdout evaluation complete.")
         except (ValueError, FloatingPointError) as exc:
@@ -151,7 +155,7 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
         ax.plot([lo,hi],[lo,hi],"--",color=PLUM)
         show_figure(fig,"nn_actual_predicted")
         st.caption(f"Plot shows {len(idx):,} points; metrics use the entire holdout.")
-    if traditional is not None and traditional[0][:6]==context:
+    if traditional is not None and traditional[0][:len(context)]==context:
         m=traditional[1][0]
         common=[k for k in r.metrics if k in m.columns]
         comp=pd.concat([m[["Model",*common]],pd.DataFrame([{"Model":"Neural network",**{k:r.metrics[k] for k in common}}])],ignore_index=True)
@@ -161,23 +165,16 @@ def render_nn(df,target,features,task,test,seed,context,traditional,
     else:
         st.caption("Train traditional models using the same sidebar dataset, features, seed and holdout to show a side-by-side comparison.")
     st.subheader("Generate neural network predictions")
+    st.info("Provide original input fields; fitted feature transformations are automatically applied before prediction.")
+    st.caption("Required original fields: "+", ".join(r.features))
+    fitted_recipe=r.feature_engineer.describe()
+    if len(fitted_recipe):
+        with st.expander("Fitted neural feature transformations"):
+            table(fitted_recipe,hide_index=True)
     method=st.radio("Neural prediction method",["Manual input","Batch CSV"],horizontal=True,key="nn_predict_method")
     if method=="Manual input":
         with st.form("nn_manual_form"):
-            values={}
-            cols=st.columns(2)
-            for i,name in enumerate(r.features):
-                with cols[i%2]:
-                    s=df[name]
-                    if name in r.numeric:
-                        v=s.replace([np.inf,-np.inf],np.nan).dropna()
-                        default=float(v.median()) if len(v) else 0.
-                        values[name]=st.number_input(name,value=default,format="%.6f",key=f"nn_input_{i}")
-                    else:
-                        # Use fitted category values, rather than all unique values in the full upload.
-                        catcols=[c for c in r.features if c not in r.numeric]
-                        cats=r.prep.named_transformers_["cat"].named_steps["onehot"].categories_[catcols.index(name)].tolist()
-                        values[name]=st.selectbox(name,cats,key=f"nn_input_{i}")
+            values=manual_raw_values(df,r.features,"nn_raw_input")
             submitted=st.form_submit_button("Generate neural prediction",type="primary")
         if submitted:
             st.session_state.pop("nn_manual",None)
