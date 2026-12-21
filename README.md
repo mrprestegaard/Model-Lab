@@ -1,85 +1,168 @@
-# ModelLab — Interactive Machine Learning Studio
+<div align="center">
 
-**v1.4 | Performance & Scalability**
+# 🧪 ModelLab
 
-ModelLab is a Streamlit application for exploratory data analysis, supervised learning, evaluation, statistical diagnostics, explainability, and inference using custom tabular data.
+### Interactive Machine Learning Studio
 
-## What's new in v1.4
+**Explore your data. Compare models. Understand results. Make predictions.**
 
-- Up to 200,000 CSV rows, subject to 50 MB upload, 160 MiB parsed-frame and feature/category limits.
-- Quick Explore (10,000 training rows), Balanced (50,000), and Full Dataset (all eligible training rows).
-- Reproducible sampling after the train–holdout split; all modes compare against the same full holdout at fixed dataset, target, seed and split.
-- Model selection, optional CV (off by default), planned fit count, and bounded native CPU threads.
-- Histogram Gradient Boosting and SGD for classification and regression; traditional models retained.
-- Parse uploaded data and profile it once per session upload. Clear prior models when configuration changes.
-- Lazy navigation: only the active tab executes. Statistical diagnostics, permutation importance, model training and prediction run after a button press.
-- Sample large scatter plots and Q–Q plots; retain full-holdout predictive metrics. Compute permutation importance on up to 5,000 holdout rows with 3 repeats.
-- Batch prediction in chunks of 5,000 rows; export all predictions, preview first 100.
-- Report parsed-data memory, actual training/holdout sample counts, and model fit times.
-- Keep lavender theme, existing diagnostic types, and chart attribution: Visual created using ModelLab.
+![Python](https://img.shields.io/badge/Python-30243F?style=for-the-badge&logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-7854AD?style=for-the-badge&logo=streamlit&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-7854AD?style=for-the-badge&logo=scikitlearn&logoColor=white)
+![Version](https://img.shields.io/badge/Release-v1.4-E6DCF6?style=for-the-badge&labelColor=30243F)
 
-## Workflow
+<!-- Replace STREAMLIT_APP_URL with the exact URL of the deployed Streamlit app. -->
+**[🚀 Launch ModelLab on Streamlit](STREAMLIT_APP_URL)**
 
-1. Select problem type, upload a CSV or use a built-in demo, and choose features/target.
-2. Start with Balanced mode or Quick Explore, select models, and train.
-3. Enable CV when model selection needs a more robust estimate; reserve a separate untouched final test set.
-4. Open Evaluate, Diagnostics, Explain, or Predict. Choose the model to inspect in the sidebar.
-5. Click Calculate statistical diagnostics, Calculate importance, or Generate prediction(s) when needed.
+*An independent data science portfolio project by Madeline Prestegaard.*
 
-## Modeling and safeguards
+</div>
 
-Random splits presume independent rows; grouped or temporal data require alternative validation. Preprocessing is fit on training observations within each CV fold. Categorical features use sparse dropped-reference one-hot encoding where supported, except histogram boosting, which uses compact ordinal codes and native categorical handling (unseen values are treated as missing). Fixed regularization and tree settings are illustrative; Lasso and Elastic Net depend on target scale. Training–CV gap >= 0.10 is only a screening heuristic.
+---
 
-Classification probability diagnostics are class-v-rest; probabilities are not calibrated. Shapiro–Wilk and diagnostic plots are descriptive. Classical OLS inference uses the model's fitted training sample and is withheld above 150 encoded features or 3 million design cells, or for rank-deficient designs. It ignores preprocessing and model-selection uncertainty. Neither importance nor coefficients establish causation.
+## About ModelLab
 
-A 200,000-row file is not a guarantee of successful cloud training. Preview and full dataset modes are bounded by memory, feature count (50), category cardinality (100 per selected categorical feature), target classes (20), upload size, encoded dimensionality, and hosting resources. Random forests are bounded to depth 16, minimum leaf size 3, and 100 trees. CV is sequential and native thread pools are limited during fitting. Prediction exports are capped at 60 MiB. Public deployments must use public, non-sensitive or synthetic data.
+ModelLab is an interactive application that brings the machine learning workflow out of the notebook and into an accessible, visual workspace. Upload a CSV or try a built-in example to explore your data, train classification or regression models, compare their performance, investigate statistical relationships, and generate predictions — without writing code.
 
-## Synthetic benchmark
+I built ModelLab to showcase the intersection of **data science, statistical modeling, software development, and practical machine learning deployment.** The focus is not just on generating predictions, but on understanding how reliable those predictions are and what the data can tell us.
 
-Python 3.12, scikit-learn 1.8.0; execution environment, not Streamlit Cloud. Eight numeric and one low-cardinality categorical feature; three selected models; no CV; fixed 75/25 random split. Peak RSS includes the entire Python process.
+## Explore the studio
 
-| Rows | Mode | Task | Training rows | Holdout | Engine wall time | Peak RSS |
-|---:|---|---|---:|---:|---:|---:|
-| 10,000 | Full | Classification | 7,500 | 2,500 | 0.402 s | 137.0 MiB |
-| 50,000 | Full | Classification | 37,500 | 12,500 | 1.214 s | 160.3 MiB |
-| 100,000 | Full | Classification | 75,000 | 25,000 | 2.041 s | 187.6 MiB |
-| 200,000 | Full | Classification | 150,000 | 50,000 | 4.244 s | 242.1 MiB |
-| 200,000 | Balanced | Classification | 50,000 | 50,000 | 2.506 s | 188.2 MiB |
-| 200,000 | Full | Regression | 150,000 | 50,000 | 2.755 s | 247.5 MiB |
+| Workspace | What you can do |
+| :--- | :--- |
+| 📊 **Explore** | Identify missing values, review feature types, and visualize data distributions. |
+| 📈 **Evaluate** | Compare model accuracy and error, view leaderboards, inspect predictions, and assess potential overfitting. |
+| 🔬 **Diagnostics** | Investigate regression residuals, statistical assumptions, classification probabilities, and calibration. |
+| 💡 **Explain** | Discover which features contribute most to predictive performance through permutation importance. |
+| 🎯 **Predict** | Enter values manually for a new prediction, or score an entire CSV file and export results. |
 
-Classification: dummy prior, logistic regression and histogram gradient boosting. Regression: dummy mean, ridge and histogram gradient boosting. Timing excludes CSV upload, browser rendering and concurrent sessions. Actual timings depend on hardware and data.
+Charts are styled in ModelLab's lavender palette and include the attribution *Visual created using ModelLab* in downloadable images.
 
-Reproduce with:
+## Modeling capabilities
+
+| Classification — predict a category | Regression — predict a number |
+| :--- | :--- |
+| Logistic Regression | Ordinary Least Squares (OLS) |
+| Decision Tree | Ridge, Lasso & Elastic Net |
+| Random Forest | Random Forest |
+| Gradient Boosting | Gradient Boosting |
+| Histogram Gradient Boosting | Histogram Gradient Boosting |
+| SGD Classifier | SGD Regressor |
+
+Both problem types also include a simple baseline model, so users can assess whether a more complex algorithm adds predictive value.
+
+### Beyond a model leaderboard
+
+- **Model evaluation:** Accuracy, precision, recall, F1, and confusion matrices for classification; MAE, RMSE, R², and actual-versus-predicted plots for regression.
+- **Statistical diagnostics:** Residual distributions, Q–Q plots, normality screening, and OLS coefficient statistics, VIF, Breusch–Pagan testing, and Cook's distance when applicable.
+- **Probability diagnostics:** ROC and precision–recall curves, calibration plots, Brier score, and log loss.
+- **Validation:** Optional cross-validation, a shared holdout, and a training-versus-validation gap to screen for potential overfitting.
+
+## Built with scalability in mind
+
+Version 1.4 introduces selective model training, on-demand statistical calculations, efficient tab navigation, and batched predictions. Users can choose the appropriate amount of computation for their analysis.
+
+| Training mode | Maximum training sample | Best for |
+| :--- | ---: | :--- |
+| ⚡ Quick Explore | 10,000 rows | Initial experimentation |
+| ⚖️ Balanced (default) | 50,000 rows | Everyday modeling |
+| 🗄️ Full Dataset | All eligible training rows | Larger, more complete analyses |
+
+With a fixed configuration, each mode evaluates against the same holdout partition. Sampling occurs only within the training partition.
+
+The interface defaults to an **80/20 train–holdout split**, random seed **52**, and optional cross-validation switched off. Users can adjust these settings as needed.
+
+### A real performance benchmark
+
+On a synthetic 200,000-row classification dataset, using three selected models:
+
+| Mode | Training + evaluation | Peak process memory |
+| :--- | ---: | ---: |
+| Full Dataset | 4.24 seconds | 242 MiB |
+| Balanced | 2.51 seconds | 188 MiB |
+
+Balanced mode reduced measured runtime by approximately **41%** and peak process memory by **22%** in this benchmark.
+
+*Local engine benchmark using Python 3.12 and scikit-learn 1.8.0, nine features, no cross-validation, and the original 75/25 split. This is not a Streamlit Cloud benchmark or a performance guarantee; data complexity, model selection, and hosting resources affect results.*
+
+## How to get started
+
+1. Open the Streamlit application linked above.
+2. Choose Classification or Regression, then upload a CSV or use a built-in demo.
+3. Select your target, features, training mode, and models.
+4. Click **Train selected models**, explore your results, and run diagnostics when needed.
+5. Navigate to **Predict** to test new inputs or export batch predictions.
+
+## Behind the project
+
+**Python · Streamlit · pandas · NumPy · scikit-learn · SciPy · Matplotlib**
+
+This project demonstrates the complete tabular machine learning workflow: data exploration, training-only preprocessing, reproducible validation, statistical interpretation, explainability, prediction, and resource-aware application design.
+
+<details>
+<summary><strong>Repository structure & local setup</strong></summary>
+
+| File | Role |
+| :--- | :--- |
+| `app.py` | Interactive Streamlit interface |
+| `engine.py` | Model training and evaluation |
+| `diagnostics.py` | Statistical diagnostics |
+| `performance.py` | Sampling, bounded data loading, and batch inference |
+| `benchmark.py` | Reproducible synthetic performance tests |
+| `requirements.txt` | Python dependencies |
+| `tests/` | Automated tests |
+| `.streamlit/config.toml` | Application theme |
+
+From the repository root, with Python 3.11 or 3.12:
+
 ```bash
-python benchmark.py --rows 200000 --mode "Full Dataset"
-python benchmark.py --rows 200000 --mode "Balanced"
-python benchmark.py --rows 200000 --mode "Full Dataset" --task Regression
-```
-
-## Local setup
-
-Python 3.11 or 3.12 recommended.
-
-```bash
-python -m venv .venv
-# macOS/Linux: source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 streamlit run app.py
+```
+
+Run the automated tests:
+
+```bash
 python -m unittest discover -s tests -v
 ```
 
-Streamlit >= 1.55 is required for state-tracking lazy tabs.
+Reproduce the synthetic benchmark:
 
-## Repository
+```bash
+python benchmark.py --rows 200000 --mode "Full Dataset"
+python benchmark.py --rows 200000 --mode "Balanced"
+```
 
-- `app.py` — Streamlit interface
-- `engine.py` — model training and evaluation
-- `performance.py` — bounded data ingestion, sampling and batched inference
-- `diagnostics.py` — statistical diagnostics
-- `benchmark.py` — reproducible synthetic performance benchmarks
-- `requirements.txt` — dependencies
-- `tests/` — automated checks
-- `.streamlit/config.toml` — existing lavender theme
+Streamlit 1.55 or newer is required by the current application. The v1.4 release passed 11 local automated tests.
 
-Neural Network Studio is planned separately. ModelLab is an independent educational portfolio project, not a production or high-stakes decision system.
+</details>
+
+<details>
+<summary><strong>Methodology, safeguards & limitations</strong></summary>
+
+- Model training and cross-validation fit preprocessing on training observations only, reducing leakage risk. Users should still exclude identifiers, post-outcome variables, and other leakage features.
+- The random split assumes independent observations; time-dependent or grouped data need different validation strategies. Reserve an untouched final test set after model selection.
+- Overfitting flags use a train–CV score-gap heuristic, not a formal statistical test. Model defaults are illustrative; hyperparameter tuning is not included.
+- Classical OLS inference is conditional on the fitted training design and its assumptions; inference is withheld for unsuitable or excessively large designs. Probability estimates are not recalibrated. Feature importance and coefficients do not establish causation.
+- Input safeguards include 200,000 rows, a 50 MB CSV upload limit, 160 MiB parsed-data limit, 100 total columns, 50 selected features, 100 categories per categorical feature, and 20 target classes. These are safeguards, not a guarantee that every permitted dataset will train successfully.
+- Public demo: use only public, synthetic, or non-sensitive data. ModelLab is intended for education and exploration, not high-stakes decisions.
+
+</details>
+
+## What's next
+
+- Neural Network Studio — a separate, on-demand workspace
+- Hyperparameter optimization
+- Learning curves and model stability analysis
+- Model export and persistence
+
+---
+
+<div align="center">
+
+**Madeline Prestegaard**  
+Data Analyst | M.S. Data Science
+
+*Bringing statistical thinking, machine learning, and accessible application design together.*
+
+</div>
