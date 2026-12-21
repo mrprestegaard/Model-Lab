@@ -1,4 +1,4 @@
-"""ModelLab v1.4 — Streamlit interface."""
+"""ModelLab v1.5 — Streamlit interface."""
 from io import BytesIO
 from hashlib import sha256
 import matplotlib
@@ -18,6 +18,7 @@ from performance import (MAX_ROWS, MAX_UPLOAD_MB, MAX_FEATURES, MAX_CATEGORIES,
                          profile_dataset, plot_positions, sample_positions, predict_in_batches)
 from threadpoolctl import threadpool_limits
 from diagnostics import residual_summary, class_probability_summary, ols_inference
+from neural_ui import render_nn, clear_nn
 
 st.set_page_config(page_title="ModelLab", page_icon="🧪", layout="wide")
 PURPLE, LAVENDER, PLUM, SOFT = "#7854AD", "#E6DCF6", "#30243F", "#A98AD8"
@@ -120,6 +121,7 @@ def clear_dataset():
     st.session_state.pop("dataset_profile",None)
     st.session_state.pop("distribution_cache",None)
     clear_results()
+    clear_nn()
 
 
 def session_compute(key, fn):
@@ -134,8 +136,8 @@ with st.sidebar:
     st.header("Model configuration")
     task=st.radio("Problem type",["Classification","Regression"])
     upload=st.file_uploader("Upload CSV (optional)",type="csv",key="training_upload",on_change=clear_dataset)
-    test=st.slider("Holdout fraction",.15,.40,.25,.05)
-    seed=st.number_input("Random seed",0,99999,42)
+    test=st.slider("Holdout fraction",.15,.40,.20,.05)
+    seed=st.number_input("Random seed",0,99999,52)
     st.subheader("Performance settings")
     mode=st.radio("Training mode",list(MODE_LIMITS),index=1,
                   help="Only training rows are sampled. The holdout stays fixed.")
@@ -183,8 +185,13 @@ with st.sidebar:
     run=st.button("Train selected models",type="primary",disabled=not features or not selected,width="stretch")
     if st.button("Clear trained models / free memory",width="stretch"):
         clear_results()
+        clear_nn()
 
 key=(source_id,task,target,tuple(features),test,int(seed),folds,mode,tuple(selected))
+nn_context=key[:6]
+nn_saved=st.session_state.get("nn_result")
+if nn_saved and nn_saved[0]!=nn_context:
+    clear_nn()
 stored=st.session_state.get("result")
 if stored and stored[0]!=key:
     clear_results()
@@ -208,9 +215,14 @@ if run:
     except Exception as exc:
         st.error(str(exc) if isinstance(exc,ValueError) else f"Training failed: {type(exc).__name__}")
 
-explore,evaluate,diagnostics,explain,predict=st.tabs(
-    ["Explore","Evaluate","Diagnostics","Explain","Predict"],on_change="rerun",key="active_tab"
+explore,evaluate,diagnostics,explain,predict,neural=st.tabs(
+    ["Explore","Evaluate","Diagnostics","Explain","Predict","Neural Networks"],on_change="rerun",key="active_tab"
 )
+
+if neural.open:
+    with neural:
+        render_nn(df,target,features,task,test,int(seed),nn_context,st.session_state.get("result"),
+                  figure,show_figure,table,metric_grid,safe_csv)
 
 if explore.open:
     with explore:
