@@ -9,7 +9,7 @@
 ![Python](https://img.shields.io/badge/Python-30243F?style=for-the-badge&logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-7854AD?style=for-the-badge&logo=streamlit&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-7854AD?style=for-the-badge&logo=scikitlearn&logoColor=white)
-![Version](https://img.shields.io/badge/Release-v1.6-E6DCF6?style=for-the-badge&labelColor=30243F)
+![Version](https://img.shields.io/badge/Release-v1.7-E6DCF6?style=for-the-badge&labelColor=30243F)
 
 <!-- Replace STREAMLIT_APP_URL with the exact URL of the deployed Streamlit app. -->
 **[🚀 Launch ModelLab on Streamlit](STREAMLIT_APP_URL)**
