@@ -12,7 +12,7 @@
 ![Version](https://img.shields.io/badge/Release-v1.7-E6DCF6?style=for-the-badge&labelColor=30243F)
 
 <!-- Replace STREAMLIT_APP_URL with the exact URL of the deployed Streamlit app. -->
-**[🚀 Launch ModelLab on Streamlit](STREAMLIT_APP_URL)**
+**[🚀 Launch ModelLab on Streamlit](https://model-lab-muhwxfjnn97mcs2vwyjyw4.streamlit.app/)**
 
 *An independent data science portfolio project by Madeline Prestegaard.*
 
